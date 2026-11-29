@@ -5,6 +5,22 @@ import { encodeWav } from '../src/wav.js';
 import { SONGS } from './songs.js';
 import { drawFretboard, likelyPosition, describeMiss } from './fretboard.js';
 import { playNotes } from './playback.js';
+import { loadEar, earCheck } from './secondear.js';
+
+// Two-string shapes get a second opinion from Basic Pitch (see secondear.js). It is loaded
+// only when a song has shapes. If it can't load or is slow, the spectrum check decides alone.
+let ear = 'off'; // 'off' | 'loading' | 'ready' | 'failed'
+function wantEar(tabNotes) {
+  if (ear !== 'off' || !tabNotes.some((n) => n.chord)) return;
+  ear = 'loading';
+  loadEar().then(() => { ear = 'ready'; }, (e) => { ear = 'failed'; console.warn('Basic Pitch unavailable:', e); });
+}
+async function judgeShape(clip, sr, midis, spectral) {
+  if (ear !== 'ready') return null; // not loaded yet: the spectrum check decides
+  const r = await earCheck(clip, sr, midis);
+  // Basic Pitch is sure, or it half-hears the note and the spectrum check agrees
+  return r.map((q, i) => ({ midi: q.midi, present: q.score >= 0.4 || (q.score >= 0.2 && spectral[i].present) }));
+}
 
 const $ = (id) => document.getElementById(id);
 const ORD = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th', 5: '5th', 6: '6th' };
@@ -78,6 +94,7 @@ function loadTab(text) {
   const r = parseTab(text);
   if (!r.notes.length) { $('status').textContent = r.warnings.join(' '); return; }
   tabText = text; notes = r.notes;
+  wantEar(notes);
   runs = loadRuns();
   spots = findTroubleSpots(runs, notes);
   practice = null; $('practice').hidden = true;
@@ -274,7 +291,7 @@ $('start').onclick = async () => {
   ctx.createMediaStreamSource(stream).connect(node);
   rec = new Float32Array(sampleRate * 20); recPos = 0;
   let peak = 0;
-  follower = new TabFollower({ sampleRate, expected: slice, tuning, onEvent: onFollow, detector: { aboveNoiseDb: 10 } });
+  follower = new TabFollower({ sampleRate, expected: slice, tuning, onEvent: onFollow, detector: { aboveNoiseDb: 10 }, chordJudge: judgeShape });
   follower.det.onEvent = onDetectorEvent;
   node.port.onmessage = (e) => {
     const x = e.data;
@@ -291,7 +308,7 @@ $('restart').onclick = () => { restartRun(); $('status').textContent = 'From the
 $('skip').onclick = () => {
   if (!follower || follower.done) return;
   skipped.add(follower.current.index);
-  follower.index++; follower.pending = []; follower.lastHitT = follower.det.time;
+  follower.index++; follower.pending = []; follower.hold = null; follower.lastHitT = follower.det.time;
   if (follower.done) { onFollow({ type: 'done' }); return; }
   redraw();
 };

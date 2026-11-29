@@ -30,6 +30,14 @@ export const FOLLOW_DEFAULTS = {
   octaveUpMargin: 0.08,  // if an octave up is about as periodic, they played the octave up
   rangeCents: 45,        // search ±this around each candidate period (absorbs mild detune)
   retryAfterSec: 0.06,   // if the first look is unclear, look once more a bit later
+  chordLookSec: 0.2,     // two-string shapes: judge once, this long after the pluck (the pick's
+                         // noise and the other strings' brief sympathetic ring have died down)
+  // Optional second opinion on shapes: async (clip, sampleRate, midis, spectral) => [{midi, present}] or null.
+  // While it thinks, following pauses (plucks meanwhile are kept and judged after).
+  chordJudge: null,
+  earBeforeSec: 0.25,    // the clip it gets starts this long before the pluck...
+  earAfterSec: 0.6,      // ...and ends this long after
+  earTimeoutSec: 2,      // no answer by then: go with the spectrum check
   legatoPollSec: 0.03,   // for hammer-ons/pull-offs (no onset), check this often
   legatoMinHold: 3,      // ...and need this many good checks in a row
   // Soft notes: a quiet pluck may not make a clear onset. So it also keeps listening for
@@ -77,6 +85,15 @@ export class TabFollower {
     this._softReset();
   }
 
+  _queueOnset(t) {
+    // a new pluck replaces anything still waiting to be judged
+    const look = this.current && this.current.chord
+      ? (this.o.chordJudge ? Math.max(this.o.chordLookSec, this.o.earAfterSec) : this.o.chordLookSec)
+      : this.o.skipAttackSec;
+    const chord = !!(this.current && this.current.chord);
+    this.pending = [{ t, evalAt: t + look + this.F / this.sr, attempt: 0, chord, later: [] }];
+  }
+
   _softReset() { this.soft = { forIndex: this.index, looks: [], holds: [], quietBefore: false, absentBefore: false }; }
 
   get current() { return this.expected[this.index] || null; }
@@ -87,8 +104,10 @@ export class TabFollower {
     for (const ev of this.det.process(samples)) {
       if (this.done) break;
       if (ev.type === 'onset') {
-        // a new pluck replaces anything still waiting to be judged
-        this.pending = [{ t: ev.time, evalAt: ev.time + this.o.skipAttackSec + this.F / this.sr, attempt: 0 }];
+        if (this.hold) { this.hold.later.push(ev.time); continue; } // judged once the shape is settled
+        const w = this.pending[0];
+        if (w && w.chord && ev.time - w.t >= this.o.chordLookSec) { w.later.push(ev.time); continue; } // shape first
+        this._queueOnset(ev.time);
       } else if (ev.type === 'notecancel') {
         this.recentPlucks = this.recentPlucks.filter((n) => n !== ev.note);
       } else if (ev.type === 'noteon' && ev.note.technique === 'pick') {
@@ -99,10 +118,15 @@ export class TabFollower {
       }
     }
     const now = this.det.time;
-    while (this.pending.length && now >= this.pending[0].evalAt && !this.done) {
+    if (this.hold) {
+      if (now - this.hold.since < this.o.earTimeoutSec) return out;
+      this._settleChord(this.hold.spectral, this.hold.token, out); // second opinion too slow
+    }
+    while (this.pending.length && now >= this.pending[0].evalAt && !this.done && !this.hold) {
       const p = this.pending.shift();
       this._judge(p, out);
     }
+    if (this.hold) return out;
     this._checkWrong(out);
     // soft plucks that made no clear onset: poll for the expected pitch
     if (!this.done && this.o.soft && this.current.technique !== 'legato' && !this.current.chord && now >= this.nextPoll) {
@@ -131,6 +155,7 @@ export class TabFollower {
   restart(index = 0) {
     this.index = index;
     this.pending = [];
+    this.hold = null;
     this.recentPlucks = [];
     this.missedOnsets = [];
     this.legatoHold = 0;
@@ -183,10 +208,13 @@ export class TabFollower {
 
   _judge(p, out) {
     const exp = this.current;
+    if (exp.chord) {
+      const x = this.det.samplesAt(p.t + this.o.chordLookSec, this.F);
+      return x ? this._judgeChord(p, x, exp, out) : undefined;
+    }
     const t0 = p.t + this.o.skipAttackSec + p.attempt * this.o.retryAfterSec;
     const x = this.det.samplesAt(t0, this.F);
     if (!x) return;
-    if (exp.chord) return this._judgeChord(p, x, exp, out);
     let v = this._verdict(x, exp);
     if (v.kind !== 'hit') {
       // try again on "what's new since the onset" (strips a voice that was already going)
@@ -205,12 +233,29 @@ export class TabFollower {
   /** Two or more strings at once: every one of them has to be sounding. */
   _judgeChord(p, x, exp, out) {
     const pre = this.det.samplesAt(p.t - 0.003 - this.F / this.sr, this.F);
-    const res = chordPresence(pre, x, this.sr, exp.chord);
+    const spectral = chordPresence(pre, x, this.sr, exp.chord);
+    const clip = this.o.chordJudge && this.det.samplesAt(p.t - this.o.earBeforeSec, Math.round((this.o.earBeforeSec + this.o.earAfterSec) * this.sr));
+    if (!clip) { this._chordVerdict(p, spectral, out); for (const t of p.later || []) this._queueOnset(t); return; }
+    const token = {};
+    this.hold = { p, spectral, token, since: this.det.time, later: [...(p.later || [])] };
+    Promise.resolve()
+      .then(() => this.o.chordJudge(clip, this.sr, exp.chord, spectral))
+      .then((r) => this._settleChord(Array.isArray(r) && r.length === exp.chord.length ? r : spectral, token),
+        () => this._settleChord(spectral, token));
+  }
+
+  _settleChord(res, token, out = []) {
+    const h = this.hold;
+    if (!h || h.token !== token) return; // restarted meanwhile, or already settled
+    this.hold = null;
+    this._chordVerdict(h.p, res, out);
+    for (const t of h.later) this._queueOnset(t); // the newest pluck since is judged next
+  }
+
+  _chordVerdict(p, res, out) {
+    const exp = this.current;
     if (res.every((r) => r.present)) return this._hit(p.t, { kind: 'hit' }, this.det.time, out);
-    if (p.attempt === 0) {
-      this.pending.unshift({ t: p.t, evalAt: p.evalAt + this.o.retryAfterSec, attempt: 1 });
-      return;
-    }
+    // one look only: a second chance mostly lets a lone string through
     const got = res.filter((r) => r.present).map((r) => r.midi);
     if (got.length) {
       // part of the shape rang: tell them which string is missing (not a wrong note)

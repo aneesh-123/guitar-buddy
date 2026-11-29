@@ -89,8 +89,8 @@ export class NoteDetector {
     this.onEvent = opts.onEvent || null;
     this.tuning = opts.tuning || null;
     this.buf = new Float32Array(this.frameSize);
-    this.histLen = 1 << Math.ceil(Math.log2(sr * 0.5));
-    this.hist = new Float32Array(this.histLen); // last ~0.5 s of raw samples
+    this.histLen = 1 << Math.ceil(Math.log2(sr * 1.5));
+    this.hist = new Float32Array(this.histLen); // last ~1.5-3 s of raw samples
     this.frame = new Float32Array(this.frameSize);
     this.bufFill = 0;      // samples written into buf (ring, but we shift per hop)
     this.pendingIn = new Float32Array(0);

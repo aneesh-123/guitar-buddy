@@ -172,7 +172,12 @@ export function newSound(pre, post, { overSub = 1.0 } = {}) {
  * Uses the onset difference (post minus pre) so notes that were already ringing don't count.
  * @returns {Array<{midi:number, present:boolean, score:number, how:'own'|'excess'}>}
  */
-export function chordPresence(pre, post, sr, midis, { ownMinDb = -16, excessMinDb = 3, maxHz = 4000 } = {}) {
+// Thresholds were set on a real guitar (Aneesh's tuning recording, takes screened for a real
+// pluck of the asked-for note), judged on a window about 0.2 s after the pluck.
+export const CHORD_DEFAULTS = { ownMinDb: -16, excessMinDb: 1, excessOctaveMinDb: -5, maxHz: 4000 };
+
+export function chordPresence(pre, post, sr, midis, o = {}) {
+  const { ownMinDb, excessMinDb, excessOctaveMinDb, maxHz } = { ...CHORD_DEFAULTS, ...o };
   let nfft = 1;
   while (nfft < post.length * 2) nfft <<= 1;
   const A = magnitude(post, nfft);
@@ -213,6 +218,9 @@ export function chordPresence(pre, post, sr, midis, { ownMinDb = -16, excessMinD
       ex.push(db(P(F)) - db(nb));
     }
     const score = ex.length ? ex.reduce((s, v) => s + v, 0) / ex.length : -99;
-    return { midi: midis[i], present: score >= excessMinDb, score, how: 'excess' };
+    // An octave (or two) above a lower string sits on that string's even harmonics, which
+    // are weak on a guitar; a fifth-type note sits on its strong 3rd/6th, so it needs more.
+    const oct = Math.abs(Math.log2(f / lower) - Math.round(Math.log2(f / lower))) < 0.025;
+    return { midi: midis[i], present: score >= (oct ? excessOctaveMinDb : excessMinDb), score, how: 'excess' };
   });
 }

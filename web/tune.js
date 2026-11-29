@@ -1,7 +1,8 @@
 // Guided recording for tuning the recogniser on a real guitar. Each pluck is counted
 // with the detector's onset, and its time is stored with what was asked for, inside the
 // WAV (an extra chunk that audio players ignore). Nothing is sent anywhere by the page.
-import { NoteDetector, midiToName } from '../src/index.js';
+import { NoteDetector, midiToName, midiToFreq } from '../src/index.js';
+import { Yin } from '../src/yin.js';
 import { encodeWav } from '../src/wav.js';
 import { drawFretboard } from './fretboard.js';
 
@@ -54,15 +55,44 @@ function next() {
   }
 }
 
+// A take only counts if it was really a pluck of the asked-for note: the sound got clearly
+// louder, and the asked-for pitch (for a shape, its lowest string) is what rings. Otherwise
+// a bump, a voice or a wrong string would be saved as an example of the right thing.
+const CHECK_AFTER = 0.2, F = 4096;
+let yin = null;
+function realTake(t, s) {
+  const midi = s.id === 'pulloff' ? s.at[0].midi : Math.min(...s.at.map((p) => p.midi));
+  const pre = det.samplesAt(t - 0.01 - F / sr, F), post = det.samplesAt(t + CHECK_AFTER, F);
+  if (!pre || !post) return { ok: false, midi };
+  const db = (x) => 10 * Math.log10(x.reduce((a, v) => a + v * v, 0) / x.length + 1e-12);
+  if (db(post) - db(pre) < 8) return { ok: false, midi, why: 'quiet' };
+  yin = yin || new Yin({ sampleRate: sr, frameSize: F, minFreq: 70, maxFreq: 1500 });
+  const near = yin.detectNear(post, midiToFreq(midi), 60);
+  return { ok: near.aperiodicity < 0.35 && !near.noDip, midi, why: 'pitch' };
+}
+
 function onDet(ev) {
   if (ev.type !== 'onset' || finished || k < 0 || k >= STEPS.length) return;
   const s = STEPS[k];
   if (s.seconds || ev.time - lastOnset < 0.6) return; // a pluck rings a while; one count per pluck
   lastOnset = ev.time;
-  marks.push({ step: s.id, t: ev.time, midis: s.at.map((p) => p.midi), shape: s.at });
-  count++;
-  show();
-  if (count >= s.n) setTimeout(() => { if (STEPS[k] === s) next(); }, 1200);
+  const t = ev.time;
+  // wait until there is enough sound after the pluck to check it
+  const wait = setInterval(() => {
+    if (det.time < t + CHECK_AFTER + F / sr + 0.01) return;
+    clearInterval(wait);
+    if (STEPS[k] !== s || finished) return;
+    const r = realTake(t, s);
+    if (!r.ok) {
+      $('how').textContent = r.why === 'quiet' ? 'That one was too quiet to count. Pluck a bit firmer.' : `That didn't sound like ${midiToName(r.midi)}, so it wasn't counted. Try again.`;
+      return;
+    }
+    $('how').textContent = s.how;
+    marks.push({ step: s.id, t, midis: s.at.map((p) => p.midi), shape: s.at });
+    count++;
+    show();
+    if (count >= s.n) setTimeout(() => { if (STEPS[k] === s) next(); }, 1200);
+  }, 30);
 }
 
 $('redo').onclick = () => {
