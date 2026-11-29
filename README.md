@@ -1,6 +1,6 @@
 # Guitar Buddy
 
-**Live:** https://aneesh-123.github.io/guitar-buddy/ (opens `web/play.html`).
+**Live:** https://aneesh-123.github.io/guitar-buddy/ (opens `web/play.html`). Before pushing, run `node tools/stamp.js`: it versions every module URL so browsers don't keep running old code after an update (the version shows at the bottom of the page).
 
 ## The main page: play the song, find the trouble spots
 

@@ -318,3 +318,4 @@ if (fromLibrary && fromLibrary.tab) {
   $('song').add(new Option(fromLibrary.title || 'From My Songs', 'lib'), 0); $('song').value = 'lib';
   loadTab(fromLibrary.tab);
 } else loadTab(SONGS[0].tab);
+{ const v = document.querySelector('meta[name=version]'); if (v) $('ver').textContent = 'version ' + v.content; }
