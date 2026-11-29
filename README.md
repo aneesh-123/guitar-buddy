@@ -90,11 +90,9 @@ there and is still there: talking in the same pitch range as the note it's waiti
 ## Video lesson
 
 Below the fretboard on Follow the song: paste a YouTube link and press Load video (needs internet; some
-videos don't allow playing outside YouTube). To link it to the tab once: click the first note in the tab, play the
-video, press **M** when that note is played; then do the same for a note near the end. Notes in between are
-spread by their spacing in the tab (`src/videosync.js`). Add more marks anywhere it's off.
+videos don't allow playing outside YouTube).
 
-**Auto-link (no M presses):** press 🎧 Auto-link while it plays. Chrome asks what to share: pick this tab and
+**Linking it to the tab (Auto-link):** press 🎧 Auto-link while it plays. Chrome asks what to share: pick this tab and
 tick "Share tab audio". The video plays, and a second note follower listens to the video's own sound instead of the
 mic, marking the video time of each tab note it hears (a hit's time = video time now minus how long ago, in audio,
 the note started). It stops at the end of the tab. Nothing is recorded or saved except those times. Start the video

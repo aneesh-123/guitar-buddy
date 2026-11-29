@@ -44,18 +44,8 @@ export class VideoPanel {
     this.loopRange = null; this.lastPos = -2;
     $('ytLoad').onclick = () => this.load($('ytUrl').value);
     $('ytUrl').onkeydown = (e) => { if (e.key === 'Enter') this.load($('ytUrl').value); };
-    $('markBtn').onclick = () => this.markSelected();
-    $('clearMarks').onclick = () => { if (this.sync) { this.sync.clear(); this._save(); this._help(); this.o.onChange(); } };
     $('autoLink').onclick = () => (this.auto ? this.stopAutoLink('Stopped.') : this.startAutoLink());
     $('watchSel').onclick = () => { const s = this.o.getSelection(); if (s) this.playNotes(s.a, s.b); };
-    $('marks').onclick = (e) => {
-      const b = e.target.closest('button[data-unmark]');
-      if (b && this.sync) { this.sync.unmark(+b.dataset.unmark); this._save(); this._help(); this.o.onChange(); }
-    };
-    document.addEventListener('keydown', (e) => {
-      if (e.target.closest('input, textarea, select')) return;
-      if (e.key === 'm' || e.key === 'M') { e.preventDefault(); this.markSelected(); }
-    });
     setInterval(() => this._tick(), 100);
   }
 
@@ -164,20 +154,6 @@ export class VideoPanel {
     });
   }
 
-  /** Mark the selected note as starting at the video's current time. */
-  markSelected() {
-    if (!this.player || !this.ready) { $('ytMsg').textContent = 'Load a video first.'; return; }
-    const s = this.o.getSelection();
-    if (!s) { $('ytMsg').textContent = 'Click the note in the tab first, then press M when the video plays it.'; return; }
-    // people press a moment after they hear it
-    const t = this.player.getCurrentTime() - (this.playing ? 0.15 : 0);
-    this.sync.mark(s.a, t);
-    this._save();
-    $('ytMsg').textContent = `Marked note ${s.a + 1} at ${fmtTime(t)}.`;
-    this._help();
-    this.o.onChange();
-  }
-
   /** Jump the video to notes a..b and play them (looping if the box is ticked). */
   playNotes(a, b) {
     if (!this.linked) return false;
@@ -223,13 +199,10 @@ export class VideoPanel {
     let h;
     if (!this.player) h = 'Paste a YouTube lesson for this song. Once it is linked, you can select any part of the tab and the video jumps there.';
     else if (this.auto) h = '<b>Auto-linking:</b> let the video play through the song. The tab fills in as it hears each note.';
-    else if (n === 0) h = '<b>Link it to the tab (once per video):</b> press <b>🎧 Auto-link</b>, share this tab with its audio, and let the video play through the song. Or by hand: click the first note in the tab, play the video, and press <b>M</b> the moment that note is played; then the same for a note near the end.';
-    else if (n === 1) h = 'One more: click a note <b>near the end</b> of the tab and press <b>M</b> when the video plays it. The notes in between are filled in.';
-    else h = '<b>Linked.</b> Click a note, or drag across several, to watch that part. If a spot is off, click that note, find the right moment in the video and press <b>M</b>.';
+    else if (n === 0) h = 'Press <b>🎧 Auto-link</b>, share this tab with its audio, and let the video play through the song once. Then select any part of the tab to watch it.';
+    else h = '<b>Linked.</b> Click a note, or drag across several, to watch that part. Off somewhere? Run Auto-link again.';
     $('syncHelp').innerHTML = h;
-    $('marks').innerHTML = n > 8 ? `${n} notes linked.` : n ? 'Marks: ' + [...this.sync.marks.entries()].sort((a, b) => a[0] - b[0])
-      .map(([i, t]) => `<span class="mark">note ${i + 1} @ ${fmtTime(t)} <button data-unmark="${i}" title="Remove">×</button></span>`).join(' ') : '';
-    $('markBtn').disabled = !this.player;
+    $('marks').textContent = n ? `${n} of ${this.sync.notes.length} notes linked.` : '';
     $('autoLink').disabled = !this.player || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia;
     $('watchSel').disabled = !(n >= 1 && this.player);
   }
