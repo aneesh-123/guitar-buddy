@@ -8,3 +8,4 @@ export { Yin } from './yin.js';
 export { TabFollower, FOLLOW_DEFAULTS } from './follow.js';
 export { SectionPlan, splitPhrases, buildSteps, SECTION_DEFAULTS } from './sections.js';
 export { VideoSync, youtubeId, youtubeStart, fmtTime } from './videosync.js';
+export { summariseRun, findTroubleSpots, COACH_DEFAULTS } from './coach.js';

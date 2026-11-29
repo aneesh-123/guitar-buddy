@@ -1,3 +1,21 @@
+# Guitar Buddy
+
+**Live:** https://aneesh-123.github.io/guitar-buddy/ (opens `web/play.html`).
+
+## The main page: play the song, find the trouble spots
+
+Pick a song, press Start, and play it from the first note at your own pace. It follows you through the tab.
+After each run-through it lists **trouble spots**: notes where you played a wrong note, got skipped past, or
+**paused** much longer than your usual pace (hesitation works even when the listener misses a note). A spot only
+appears when a problem shows up more than once: in two runs, or twice in one run, so one mis-hear doesn't send you
+off to practise the wrong bit. Only the last 3 runs count, so fixed spots drop off. **Practise this part** loops just
+those notes (with the move into them) until you play it cleanly twice in a row, then sends you back to the full
+song. ▶ Hear it plays the part. Runs are remembered per song in the browser. The "ignore quiet sounds" level is set
+automatically from how loud you play (about 15 dB below your usual notes, at least 6 dB above the room).
+Logic: `src/coach.js` (`summariseRun`, `findTroubleSpots`).
+
+The pages below (Follow the song, video lesson, note check, proofs) are the older test bench.
+
 # Phase 1: can it hear you?
 
 The listening part of the guitar teacher, running entirely in the browser (Web Audio, no
@@ -235,7 +253,9 @@ src/tab.js        ASCII tab parser
 src/compare.js    played notes vs tab
 src/follow.js     TabFollower: checks for the expected note (note check page, follow-the-tab)
 src/sections.js   SectionPlan: phrases and steps for learn-in-sections
-src/videosync.js  VideoSync: tab note <-> video time links
+src/videosync.js  VideoSync: tab note <-> video time links (video set aside for now)
+src/coach.js      run summaries, hesitation, trouble spots
+web/play.html     the main page
 src/riff.js       RiffCapture
 src/notes.js      note names, midi, fret positions
 src/wav.js        WAV read/write

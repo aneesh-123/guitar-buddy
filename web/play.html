@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guitar Buddy</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --ok:#0a7d32; --bad:#b3261e; --cur:#1a5fd0; --curbg:#dce8ff; --warn:#c26a00; --warnbg:#ffe7c2; --panel:#f6f6f6; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --ok:#5fd38a; --bad:#ff8a80; --cur:#8ab4ff; --curbg:#1d3357; --warn:#ffb454; --warnbg:#5a3d10; --panel:#1f1f1f; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif; margin:0 auto; max-width:920px; padding:16px; }
+  h1 { font-size:22px; margin:0; }
+  .muted { color:var(--muted); } .okc { color:var(--ok); } .badc { color:var(--bad); }
+  button, select { font:inherit; padding:7px 14px; margin:2px 6px 2px 0; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--cur); border-color:var(--cur); color:#fff; font-weight:700; }
+  button:disabled { opacity:.5; cursor:default; }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:8px; }
+  header .grow { flex:1; }
+  #status { font-size:18px; font-weight:600; min-height:28px; margin:8px 0 4px; }
+  #tab { font:18px/1.35 ui-monospace, Menlo, Consolas, monospace; overflow-x:auto; padding:8px 0; margin:0; }
+  #tab span.n { border-radius:3px; }
+  #tab span.done { color:var(--ok); font-weight:700; }
+  #tab span.dim { opacity:.3; }
+  #tab span.trouble { background:var(--warnbg); }
+  #tab span.cur { background:var(--curbg); color:var(--cur); font-weight:700; outline:2px solid var(--cur); }
+  #tab span.playing { background:var(--ok); color:var(--bg); }
+  #next { font-size:24px; font-weight:700; min-height:34px; }
+  #heard { min-height:24px; }
+  #board { width:100%; height:auto; display:block; margin:6px 0 0; }
+  #board .string { stroke:var(--muted); } #board .fret { stroke:var(--line); stroke-width:2; } #board .nut { stroke:var(--fg); stroke-width:5; }
+  #board .inlay { fill:var(--line); } #board .fnum, #board .sname { fill:var(--muted); font:12px system-ui; text-anchor:middle; }
+  #board .target { fill:none; stroke:var(--cur); stroke-width:3; } #board .tlabel { fill:var(--cur); font:bold 13px system-ui; text-anchor:middle; }
+  #board .played.ok { fill:var(--ok); } #board .played.bad { fill:var(--bad); } #board .played.live { fill:var(--muted); }
+  #board .plabel { font:bold 13px system-ui; text-anchor:middle; } #board .plabel.bad { fill:var(--bad); } #board .plabel.live { fill:var(--muted); }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin:10px 0; }
+  .panel[hidden] { display:none; }
+  .spot { border-top:1px solid var(--line); padding:8px 0; }
+  .spot:first-of-type { border-top:0; }
+  .spot b { color:var(--warn); }
+  .spot ul { margin:4px 0 6px; padding-left:20px; }
+  .dots b { display:inline-block; width:12px; height:12px; border-radius:50%; border:2px solid var(--ok); margin-right:3px; vertical-align:middle; }
+  .dots b.full { background:var(--ok); }
+  #meter { display:inline-block; width:90px; height:8px; background:var(--line); vertical-align:middle; border-radius:4px; overflow:hidden; } #meterFill { height:8px; width:0; background:var(--ok); }
+  footer { margin-top:18px; font-size:14px; }
+  footer a { color:var(--muted); }
+  textarea { width:100%; font:13px/1.25 ui-monospace, monospace; background:var(--bg); color:var(--fg); }
+  @media (max-width:600px) { #tab { font-size:15px; } #next { font-size:19px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guitar Buddy</h1>
+  <span class="grow"></span>
+  <select id="song" aria-label="Song"></select>
+  <button id="start" class="primary">▶ Start</button>
+  <span id="meter" title="Mic level"><div id="meterFill"></div></span>
+</header>
+
+<div id="status">Pick a song, press Start, and play it from the first note. Go at your own pace.</div>
+
+<div id="practice" class="panel" hidden>
+  <div><b id="pTitle"></b> <span class="dots" id="pDots"></span></div>
+  <div class="muted" id="pHow"></div>
+  <div>
+    <button id="hear">▶ Hear it</button>
+    <select id="speed" aria-label="Speed"><option value="0.9">slow</option><option value="0.6" selected>medium</option><option value="0.4">normal</option></select>
+    <button id="back">Back to the full song</button>
+  </div>
+  <div id="pMsg"></div>
+</div>
+
+<pre id="tab"></pre>
+<div id="next"></div>
+<svg id="board" role="img" aria-label="Fretboard: the ring is the note to play, the dot is what you played"></svg>
+<div id="heard" class="muted"></div>
+
+<div>
+  <button id="restart" disabled>Restart from the top</button>
+  <button id="skip" disabled title="Use this when you played it right and it didn't notice">It missed my note</button>
+</div>
+
+<div id="results" class="panel" hidden></div>
+
+<footer class="muted">
+  <details>
+    <summary>Use your own tab</summary>
+    <p>Paste 6 lines of tab (high e on top), then press Load.</p>
+    <textarea id="own" rows="8"></textarea>
+    <button id="loadOwn">Load</button>
+  </details>
+  <p>
+    <a href="#" id="save">Save the last 20 s of audio</a> (if it keeps missing something, send this file to Claude) ·
+    <a href="#" id="forget">Forget this song's history</a> ·
+    <a href="follow.html">Old test bench</a>
+  </p>
+</footer>
+<script type="module" src="play.js"></script>
+</body>
+</html>
