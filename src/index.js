@@ -1,0 +1,10 @@
+export { NoteDetector, DEFAULTS } from './detector.js';
+export { TuningEstimator } from './tuning.js';
+export { RiffCapture } from './riff.js';
+export { parseTab } from './tab.js';
+export { compareToTab } from './compare.js';
+export * from './notes.js';
+export { Yin } from './yin.js';
+export { TabFollower, FOLLOW_DEFAULTS } from './follow.js';
+export { SectionPlan, splitPhrases, buildSteps, SECTION_DEFAULTS } from './sections.js';
+export { VideoSync, youtubeId, youtubeStart, fmtTime } from './videosync.js';

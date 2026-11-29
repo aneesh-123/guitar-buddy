@@ -1,0 +1,13 @@
+{
+  "name": "guitar-teacher-phase1",
+  "version": "0.1.0",
+  "description": "Phase 1: can it hear you? Note detection, riff capture and silent auto-tuning, running in the browser.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "eval": "node tools/eval.js",
+    "serve": "node tools/serve.js",
+    "analyze": "node tools/analyze-wav.js"
+  },
+  "license": "UNLICENSED"
+}

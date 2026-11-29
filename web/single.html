@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note Check</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --ok:#0a7d32; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --ok:#5fd38a; --bad:#ff8a80; } }
+  body { background:var(--bg); color:var(--fg); font:16px/1.4 system-ui, sans-serif; margin:0 auto; max-width:640px; padding:16px; text-align:center; }
+  .muted { color:var(--muted); } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  button { font:inherit; padding:8px 16px; margin:4px; }
+  #where { font-size:44px; font-weight:700; margin:24px 0 0; }
+  #name { font-size:20px; min-height:28px; }
+  #verdict { font-size:32px; font-weight:700; min-height:48px; margin:16px 0; }
+  #score { font-size:18px; }
+  #log { text-align:left; font:13px/1.4 ui-monospace, monospace; white-space:pre-wrap; max-height:240px; overflow:auto; border-top:1px solid var(--line); margin-top:16px; padding-top:8px; }
+  #meter { display:inline-block; width:160px; height:8px; background:var(--line); vertical-align:middle; } #meterFill { height:8px; width:0; background:var(--ok); }
+</style>
+</head>
+<body>
+<h1 style="font-size:18px">Note check</h1>
+<p class="muted">Play the string and fret shown. It checks whether it heard that note, then moves on.</p>
+<div><button id="start">Start</button> <span id="meter"><div id="meterFill"></div></span></div>
+<div id="where">–</div>
+<div id="name" class="muted"></div>
+<div id="verdict"></div>
+<div>
+  <button id="missed" disabled>I played it right, it didn't notice</button>
+  <button id="skip" disabled>Skip</button>
+</div>
+<div><label class="muted"><input type="checkbox" id="showName" checked> show note name</label></div>
+<div id="score"></div>
+<div id="log"></div>
+<p class="muted" style="font-size:13px">Tip: to check it isn't too forgiving, sometimes play one fret off on purpose. It should say "heard X" or stay quiet, never ✓.</p>
+<script type="module" src="single.js"></script>
+</body>
+</html>

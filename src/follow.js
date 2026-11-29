@@ -1,0 +1,291 @@
+// "Follow the tab" mode: the way lesson apps listen.
+//
+// Instead of asking "what note is this?" (hard: any of ~45 notes, plus voices),
+// it asks "is this the note the tab is waiting for?" (easy: one yes/no check
+// against a couple of look-alikes). It waits on each note until it's played,
+// and counts the tries, which is the "where do they struggle" data.
+//
+// For each onset it measures how periodic the sound is at exactly the expected
+// note's period (YIN's difference function evaluated at that period), and
+// compares with the neighbours: one or two frets off, and an octave up.
+//
+// Events (onEvent + returned from process()):
+//   {type:'hit',   index, expected, time, tries, latencyMs, centsOff}
+//   {type:'wrong', index, expected, heardMidi, heardName, time}   a clear pluck of a different note
+//   {type:'missed', index, expected, time}  they moved on to the next note (resync)
+//   {type:'done',  stats}                                         reached the end of the tab
+// `stats` = per expected note: {index, name, string, fret, tries, wrong:[midi...], hitTime}
+import { NoteDetector } from './detector.js';
+import { Yin } from './yin.js';
+import { newSound } from './spectral.js';
+import { midiToFreq, midiToName, freqToMidiFloat } from './notes.js';
+
+export const FOLLOW_DEFAULTS = {
+  windowSec: 0.085,      // analysis window after the onset (long = fine pitch resolution)
+  skipAttackSec: 0.012,  // skip the pick click
+  hitMaxAp: 0.45,        // periodicity needed at the expected period (0 = perfect, 1 = none)
+  neighbourMargin: 0.1,  // expected must beat 1-2 frets off by this much...
+  neighbourMarginRel: 0.4, // ...or by this fraction of its own aperiodicity, if larger
+  octaveUpMargin: 0.08,  // if an octave up is about as periodic, they played the octave up
+  rangeCents: 45,        // search ±this around each candidate period (absorbs mild detune)
+  retryAfterSec: 0.06,   // if the first look is unclear, look once more a bit later
+  legatoPollSec: 0.03,   // for hammer-ons/pull-offs (no onset), check this often
+  legatoMinHold: 3,      // ...and need this many good checks in a row
+  // Soft notes: a quiet pluck may not make a clear onset. So it also keeps listening for
+  // the expected pitch itself, every legatoPollSec, and accepts it when it appears and holds.
+  soft: true,
+  softAboveNoiseDb: 8,   // the window must be this far above the room's background
+  softRiseDb: 3,         // ...and have got louder (vs the quietest look in the last softLookbackSec),
+  softLookbackSec: 0.3,  //    or follow a quiet moment, so a note that was already ringing doesn't count
+  softChangeDb: 4,       // ...or the pitch just appeared with a sudden level change (a new note damped the old one)
+  softHold: 3,           // good looks in a row needed (with the poll, ~150 ms after the pluck)
+  softMaxSpreadCents: 20, // pitch must stay this steady across them (a string does; a voice glides)
+  wrongSettleSec: 0.26,  // only call a note wrong once the voice check had time to retract it
+  resyncLookahead: 2,
+  resync: true,          // if they clearly play the next note, mark this one missed and catch up
+  detector: { onsetRiseDb: 7, onsetRiseWhileRingingDb: 5 },
+};
+
+export class TabFollower {
+  /**
+   * @param {object} o
+   * @param {number} o.sampleRate
+   * @param {Array}  o.expected  notes from parseTab()
+   * @param {import('./tuning.js').TuningEstimator} [o.tuning]
+   * @param {(ev)=>void} [o.onEvent]
+   */
+  constructor(o) {
+    this.o = { ...FOLLOW_DEFAULTS, ...o, detector: { ...FOLLOW_DEFAULTS.detector, ...(o.detector || {}) } };
+    this.sr = o.sampleRate;
+    this.expected = o.expected;
+    this.tuning = o.tuning || null;
+    this.onEvent = o.onEvent || null;
+    let F = 1;
+    while (F < this.o.windowSec * this.sr) F <<= 1;
+    this.F = F;
+    this.yin = new Yin({ sampleRate: this.sr, frameSize: F, minFreq: 70, maxFreq: 1500 });
+    this.det = new NoteDetector({ sampleRate: this.sr, ...this.o.detector });
+    this.index = 0;
+    this.pending = [];   // onsets waiting for enough audio: {t, evalAt, attempt}
+    this.stats = this.expected.map((e) => ({ index: e.index, name: e.name, string: e.string, fret: e.fret, tries: 0, wrong: [], hitTime: null, missed: false }));
+    this.legatoHold = 0;
+    this.nextPoll = 0;
+    this.lastHitT = -1;
+    this.recentPlucks = [];
+    this.missedOnsets = [];
+    this._softReset();
+  }
+
+  _softReset() { this.soft = { forIndex: this.index, looks: [], holds: [], quietBefore: false, absentBefore: false }; }
+
+  get current() { return this.expected[this.index] || null; }
+  get done() { return this.index >= this.expected.length; }
+
+  process(samples) {
+    const out = [];
+    for (const ev of this.det.process(samples)) {
+      if (this.done) break;
+      if (ev.type === 'onset') {
+        // a new pluck replaces anything still waiting to be judged
+        this.pending = [{ t: ev.time, evalAt: ev.time + this.o.skipAttackSec + this.F / this.sr, attempt: 0 }];
+      } else if (ev.type === 'notecancel') {
+        this.recentPlucks = this.recentPlucks.filter((n) => n !== ev.note);
+      } else if (ev.type === 'noteon' && ev.note.technique === 'pick') {
+        // The general detector (which rejects voices) heard a clear pluck. If that
+        // onset didn't turn out to be the expected note, it's a wrong note.
+        this.recentPlucks.push(ev.note);
+        this._checkWrong(out);
+      }
+    }
+    const now = this.det.time;
+    while (this.pending.length && now >= this.pending[0].evalAt && !this.done) {
+      const p = this.pending.shift();
+      this._judge(p, out);
+    }
+    this._checkWrong(out);
+    // soft plucks that made no clear onset: poll for the expected pitch
+    if (!this.done && this.o.soft && this.current.technique !== 'legato' && now >= this.nextPoll) {
+      this.nextPoll = now + this.o.legatoPollSec;
+      this._softPoll(now, out);
+    }
+    // hammer-ons / pull-offs / slides make no onset: poll for the expected pitch
+    if (!this.done && this.current.technique === 'legato' && this.lastHitT >= 0 && now >= this.nextPoll) {
+      this.nextPoll = now + this.o.legatoPollSec;
+      const x = this.det.samplesAt(now - this.F / this.sr, this.F);
+      if (x) {
+        const v = this._verdict(x, this.current);
+        this.legatoHold = v.kind === 'hit' ? this.legatoHold + 1 : 0;
+        if (this.legatoHold >= this.o.legatoMinHold) {
+          this.legatoHold = 0;
+          this._hit(now - this.o.legatoMinHold * this.o.legatoPollSec - this.F / this.sr / 2, v, now, out);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Reset to the start (or a given position in `expected`) for another run-through.
+   *  Anything heard before this moment is ignored. The detector keeps running, so a
+   *  note that is still ringing doesn't look like a new pluck. */
+  restart(index = 0) {
+    this.index = index;
+    this.pending = [];
+    this.recentPlucks = [];
+    this.missedOnsets = [];
+    this.legatoHold = 0;
+    this.lastHitT = this.det.time > 0 ? this.det.time : -1;
+    this.stats.forEach((s, k) => { if (k >= index) { s.tries = 0; s.wrong = []; s.hitTime = null; s.missed = false; } });
+  }
+
+  /** Follow a different list of notes (e.g. the next phrase) without restarting the listener. */
+  setExpected(expected, index = 0) {
+    this.expected = expected;
+    this.stats = expected.map((e) => ({ index: e.index, name: e.name, string: e.string, fret: e.fret, tries: 0, wrong: [], hitTime: null, missed: false }));
+    this.restart(index);
+  }
+
+  _softPoll(now, out) {
+    const o = this.o, F = this.F;
+    if (this.soft.forIndex !== this.index) this._softReset();
+    const st = this.soft;
+    const x = this.det.samplesAt(now - F / this.sr, F);
+    if (!x) return;
+    let e = 0;
+    for (let i = 0; i < F; i++) e += x[i] * x[i];
+    const lvl = 10 * Math.log10(e / F + 1e-12);
+    const loud = lvl > this.det.o.gateDb && lvl > this.det.noiseFloor + o.softAboveNoiseDb;
+    st.looks = st.looks.filter((l) => now - l.t <= o.softLookbackSec);
+    const recentMin = st.looks.length ? Math.min(...st.looks.map((l) => l.lvl)) : Infinity;
+    const back = st.looks.find((l) => now - l.t <= 0.075);
+    // A sudden level change means something happened on the strings. For a new pitch, it
+    // must have just appeared. For the same note again (still ringing from the last one),
+    // it must have been ringing clearly all along: a voice stopping over it doesn't count.
+    const prev = this.expected[this.index - 1];
+    const repeat = prev && (prev.chord || [prev.midi]).includes(this.current.midi);
+    const sudden = back && Math.abs(lvl - back.lvl) >= o.softChangeDb;
+    const suddenChange = sudden && (repeat ? !st.absentBefore && !st.quietBefore : st.absentBefore);
+    const armed = st.quietBefore || lvl >= recentMin + o.softRiseDb || suddenChange;
+    st.looks.push({ t: now, lvl });
+    if (!loud) { st.quietBefore = true; st.absentBefore = true; st.holds = []; return; }
+    const v = this._verdict(x, this.current);
+    if (v.kind !== 'hit' || !v.freq) { st.holds = []; st.quietBefore = false; st.absentBefore = true; return; }
+    if (!st.holds.length && !armed) { st.quietBefore = false; st.absentBefore = false; return; }
+    st.holds.push({ t: now, freq: v.freq, v });
+    if (st.holds.length < o.softHold) return;
+    const c = st.holds.slice(-o.softHold).map((h) => 1200 * Math.log2(h.freq));
+    if (Math.max(...c) - Math.min(...c) > o.softMaxSpreadCents) { st.holds.shift(); return; }
+    // onset estimate: the first good look's window started a little before the pluck
+    this._hit(st.holds[0].t - F / this.sr, v, now, out);
+  }
+
+  _emit(ev, out) { out.push(ev); if (this.onEvent) this.onEvent(ev); }
+
+  _judge(p, out) {
+    const exp = this.current;
+    const t0 = p.t + this.o.skipAttackSec + p.attempt * this.o.retryAfterSec;
+    const x = this.det.samplesAt(t0, this.F);
+    if (!x) return;
+    let v = this._verdict(x, exp);
+    if (v.kind !== 'hit') {
+      // try again on "what's new since the onset" (strips a voice that was already going)
+      const pre = this.det.samplesAt(p.t - 0.003 - this.F / this.sr, this.F);
+      if (pre) v = this._verdict(newSound(pre, x), exp);
+    }
+    if (v.kind === 'hit') return this._hit(p.t, v, this.det.time, out);
+    if (p.attempt === 0) {
+      // maybe the click or a voice was still in the way: look once more, later
+      this.pending.unshift({ t: p.t, evalAt: p.evalAt + this.o.retryAfterSec, attempt: 1 });
+      return;
+    }
+    this.missedOnsets.push(p.t);
+  }
+
+  _checkWrong(out) {
+    // a clear pluck (per the general detector) whose onset wasn't a hit
+    const keep = [];
+    for (const n of this.recentPlucks) {
+      if (this.done || n.time < this.lastHitT + 0.02) continue;          // belongs to an earlier note
+      const judgedMiss = this.missedOnsets.some((t) => Math.abs(t - n.time) < 0.03);
+      // wait until the detector's voice check (first 250 ms) has had its say
+      const settled = this.det.time - n.time >= this.o.wrongSettleSec;
+      if (!judgedMiss || !settled) { if (this.det.time - n.time < 0.8) keep.push(n); continue; }
+      const exp = this.current;
+      const targets = exp.chord || [exp.midi];
+      if (targets.includes(n.midi)) continue;
+      const st = this.stats[this.index];
+      // Player moved on: this clear pluck is the *next* note in the tab. Mark the current
+      // one as missed (the listener didn't catch it, or they skipped it) and catch up.
+      let ahead = 0;
+      for (let k = 1; k <= this.o.resyncLookahead && this.o.resync; k++) {
+        const nx = this.expected[this.index + k];
+        if (nx && (nx.chord || [nx.midi]).includes(n.midi)) { ahead = k; break; }
+      }
+      if (ahead) {
+        for (let k = 0; k < ahead; k++) {
+          const sk = this.stats[this.index];
+          sk.tries++;
+          sk.missed = true;
+          const mi = this.index, me = this.current;
+          this.index++;
+          this._emit({ type: 'missed', index: mi, expected: me, time: n.time }, out);
+        }
+        this._hit(n.time, { freq: n.freq }, this.det.time, out);
+        continue;
+      }
+      st.tries++;
+      st.wrong.push(n.midi);
+      this._emit({ type: 'wrong', index: this.index, expected: exp, heardMidi: n.midi, heardName: n.name, time: n.time }, out);
+    }
+    this.recentPlucks = keep;
+    this.missedOnsets = this.missedOnsets.filter((t) => this.det.time - t < 1);
+  }
+
+  _hit(t, v, now, out) {
+    const exp = this.current;
+    const st = this.stats[this.index];
+    st.tries++;
+    st.hitTime = t;
+    if (this.tuning && v.freq) this.tuning.observeOnString(exp.string, freqToMidiFloat(v.freq), exp.midi);
+    const index = this.index;
+    // advance first, so anything reacting to the event already sees the next note
+    this.index++;
+    this.lastHitT = t;
+    this.legatoHold = 0;
+    this.pending = [];
+    this._emit({ type: 'hit', index, expected: exp, time: t, tries: st.tries,
+      latencyMs: Math.round((now - t) * 1000), centsOff: v.freq ? Math.round((freqToMidiFloat(v.freq) - exp.midi) * 100) : null }, out);
+    if (this.done) this._emit({ type: 'done', stats: this.stats }, out);
+  }
+
+  /** Periodicity (0 best .. 1 none) at a note's period, and the exact frequency found. */
+  _period(midi, offCents) {
+    const f = midiToFreq(midi + offCents / 100);
+    const r = this.yin.detectNear(null, f, this.o.rangeCents, true);
+    return r;
+  }
+
+  _verdict(x, exp) {
+    if (!this.yin._cmndf(x)) return { kind: 'unclear' };
+    // (verdict is 'hit' or 'unclear'; wrong notes are decided from validated plucks)
+    const off = this.tuning ? this.tuning.offsetFor(exp.string) : 0;
+    const targets = exp.chord || [exp.midi];
+    // chords: a single-note listener can only check that one of the chord's notes rings
+    let best = null;
+    for (const m of targets) {
+      const r = this._period(m, off);
+      const ap = r.noDip ? 1 : r.aperiodicity;
+      if (!best || ap < best.ap) best = { m, ap, freq: r.freq };
+    }
+    const m = best.m;
+    // (no dip at all near a neighbour's period = clearly not that neighbour)
+    const neighbours = [-2, -1, 1, 2].map((d) => { const r = this._period(m + d, off); return r.noDip ? 1 : r.aperiodicity; });
+    const up = this._period(m + 12, off).aperiodicity;
+    const o = this.o;
+    const octaveUp = up < 0.3 && up < best.ap + o.octaveUpMargin;
+    const margin = Math.max(o.neighbourMargin, o.neighbourMarginRel * best.ap);
+    if (best.ap <= o.hitMaxAp && !octaveUp && best.ap + margin <= Math.min(...neighbours)) {
+      return { kind: 'hit', freq: best.freq, ap: best.ap };
+    }
+    return { kind: 'unclear' };
+  }
+}

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Follow the Song</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --ok:#0a7d32; --bad:#b3261e; --cur:#1a5fd0; --curbg:#dce8ff; --warnbg:#ffe7c2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --ok:#5fd38a; --bad:#ff8a80; --cur:#8ab4ff; --curbg:#1d3357; --warnbg:#5a3d10; } }
+  body { background:var(--bg); color:var(--fg); font:16px/1.4 system-ui, sans-serif; margin:0 auto; max-width:900px; padding:16px; }
+  .muted { color:var(--muted); } .okc { color:var(--ok); } .badc { color:var(--bad); }
+  button, select { font:inherit; padding:6px 12px; margin:2px 4px 2px 0; }
+  #tab { font:18px/1.35 ui-monospace, Menlo, Consolas, monospace; overflow-x:auto; padding:8px 0; }
+  #tab span.n { border-radius:3px; }
+  #tab span.done { color:var(--ok); font-weight:700; }
+  #tab span.trouble { background:var(--warnbg); }
+  #tab span.cur { background:var(--curbg); color:var(--cur); font-weight:700; outline:2px solid var(--cur); }
+  #next { font-size:26px; font-weight:700; min-height:36px; }
+  #heard { min-height:24px; }
+  #summary { border-top:1px solid var(--line); margin-top:12px; padding-top:8px; }
+  textarea { width:100%; box-sizing:border-box; font:13px/1.25 ui-monospace, monospace; }
+  #meter { display:inline-block; width:140px; height:8px; background:var(--line); vertical-align:middle; } #meterFill { height:8px; width:0; background:var(--ok); }
+  details { margin-top:12px; }
+  #board { width:100%; height:auto; display:block; margin:8px 0 0; }
+  #board .string { stroke:var(--muted); } #board .fret { stroke:var(--line); stroke-width:2; } #board .nut { stroke:var(--fg); stroke-width:5; }
+  #board .inlay { fill:var(--line); } #board .fnum, #board .sname { fill:var(--muted); font:12px system-ui; text-anchor:middle; }
+  #board .target { fill:none; stroke:var(--cur); stroke-width:3; } #board .tlabel { fill:var(--cur); font:bold 13px system-ui; text-anchor:middle; }
+  #board .played.ok { fill:var(--ok); } #board .played.bad { fill:var(--bad); } #board .played.live { fill:var(--muted); }
+  #board .plabel { font:bold 13px system-ui; text-anchor:middle; } #board .plabel.bad { fill:var(--bad); } #board .plabel.live { fill:var(--muted); }
+  #legend { font-size:13px; } #legend b { display:inline-block; width:10px; height:10px; border-radius:50%; vertical-align:middle; margin:0 4px 0 10px; }
+  #now { font-size:15px; min-height:22px; }
+  #tab span.dim { opacity:.35; }
+  #tab span.playing { background:var(--ok); color:var(--bg); }
+  #sections { border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:8px 0; }
+  #sections[hidden] { display:none; }
+  #stepTitle { font-weight:700; font-size:18px; }
+  #steps button { padding:3px 9px; margin:2px; border:1px solid var(--line); border-radius:12px; background:transparent; color:var(--fg); }
+  #steps button.passed { border-color:var(--ok); color:var(--ok); }
+  #steps button.on { background:var(--curbg); border-color:var(--cur); color:var(--cur); font-weight:700; }
+  .dots b { display:inline-block; width:12px; height:12px; border-radius:50%; border:2px solid var(--ok); margin-right:3px; vertical-align:middle; }
+  .dots b.full { background:var(--ok); }
+  #stepMsg { min-height:22px; }
+  #tab span.n { cursor:pointer; }
+  #tab span.sel { background:var(--warnbg); box-shadow:0 0 0 2px #e08a00; }
+  #tab span.vidpos { background:#e08a00; color:#fff; }
+  #tab { user-select:none; }
+  #videoBox { border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:8px 0; }
+  #videoBox summary { font-weight:700; cursor:pointer; }
+  #ytUrl { font:inherit; padding:6px; width:min(420px, 100%); box-sizing:border-box; }
+  #ytWrap { position:relative; width:100%; max-width:640px; aspect-ratio:16/9; margin:8px 0; background:#000; }
+  #ytWrap[hidden] { display:none; }
+  #ytWrap iframe, #ytWrap #yt { position:absolute; inset:0; width:100%; height:100%; }
+  #syncHelp { margin:4px 0; } #ytMsg { min-height:20px; }
+  .mark { white-space:nowrap; } .mark button { padding:0 5px; margin:0 0 0 2px; }
+</style>
+</head>
+<body>
+<h1 style="font-size:20px;margin:0 0 4px">Follow the song</h1>
+<p class="muted" style="margin-top:0">Play the highlighted note. It waits for you, then moves to the next one. Go at your own pace.</p>
+<div>
+  <select id="song"></select>
+  <select id="mode"><option value="sections">Learn in sections</option><option value="song">Whole song</option></select>
+  <button id="start">Start mic</button>
+  <button id="restart" disabled>Restart song</button>
+  <span id="meter"><div id="meterFill"></div></span>
+</div>
+<div id="level" class="muted"></div>
+<div id="sections" hidden>
+  <div id="stepTitle"></div>
+  <div class="muted" id="stepHow"></div>
+  <div>
+    <button id="hear">▶ Hear it</button>
+    <button id="watchStep" title="Play this part of the linked video">🎬 Watch it</button>
+    <select id="speed"><option value="0.9">slow</option><option value="0.6" selected>medium</option><option value="0.4">normal</option></select>
+    <button id="countIt" disabled>That was right, count it</button>
+    <button id="nextStep">Skip to next step</button>
+  </div>
+  <div id="stepMsg"></div>
+  <div id="steps" class="muted"></div>
+</div>
+<pre id="tab"></pre>
+
+<div id="next">–</div>
+<svg id="board" role="img" aria-label="Fretboard showing the note to play and the note you played"></svg>
+<div id="legend" class="muted"><b style="border:2px solid var(--cur)"></b>play this <b style="background:var(--ok)"></b>you got it <b style="background:var(--bad)"></b>you played this instead <b style="background:var(--muted)"></b>just heard</div>
+<div id="heard" class="muted"></div>
+<div id="now" class="muted"></div>
+<div>
+  <button id="skip" disabled>It missed my note (skip)</button>
+  <label class="muted">Ignore quiet sounds:
+    <input type="range" id="gate" min="6" max="30" value="14"> <span id="gateVal"></span></label>
+  <button id="save" disabled>Save last 2 min as WAV</button>
+</div>
+<details id="videoBox" open>
+  <summary>Video lesson</summary>
+  <div style="margin-top:6px">
+    <input id="ytUrl" placeholder="Paste a YouTube link for this song">
+    <button id="ytLoad">Load video</button>
+  </div>
+  <div id="ytWrap" hidden><div id="yt"></div></div>
+  <div id="syncHelp" class="muted"></div>
+  <div>
+    <button id="watchSel" disabled>▶ Watch selection</button>
+    <label class="muted"><input type="checkbox" id="loopSel" checked> loop it</label>
+    <button id="markBtn" disabled>📍 Mark selected note now (M)</button>
+    <button id="clearMarks">Clear marks</button>
+    <button id="autoLink" disabled title="Listens to the video's own audio while it plays and links the tab to it">🎧 Auto-link while it plays</button>
+  </div>
+  <div id="ytMsg" class="muted"></div>
+  <div id="marks" class="muted"></div>
+</details>
+<div id="summary"></div>
+<details>
+  <summary>Use your own tab</summary>
+  <p class="muted">Paste 6 lines of tab (high e on top), then press Load.</p>
+  <textarea id="own" rows="8"></textarea>
+  <button id="loadOwn">Load</button>
+</details>
+<script type="module" src="follow.js"></script>
+</body>
+</html>

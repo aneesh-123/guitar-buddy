@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 1 Test Bench</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --ok:#0a7d32; --bad:#b3261e; --warn:#8a5a00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --ok:#5fd38a; --bad:#ff8a80; --warn:#ffcc66; } }
+  body { background:var(--bg); color:var(--fg); font:15px/1.4 system-ui, sans-serif; margin:0 auto; max-width:900px; padding:16px; }
+  section { border-top:1px solid var(--line); padding:12px 0; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:16px; margin:0 0 8px; }
+  .muted { color:var(--muted); } .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  #live { font-size:64px; font-weight:700; min-height:80px; } #liveSub { min-height:20px; }
+  button { font:inherit; padding:6px 12px; margin:2px 4px 2px 0; }
+  textarea { width:100%; box-sizing:border-box; font:13px/1.25 ui-monospace, monospace; }
+  pre { font:12px/1.35 ui-monospace, monospace; white-space:pre-wrap; max-height:220px; overflow:auto; background:rgba(127,127,127,.08); padding:8px; margin:6px 0; }
+  table { border-collapse:collapse; } td, th { padding:2px 10px 2px 0; text-align:left; }
+  #target { font-size:28px; font-weight:700; }
+  #meter { display:inline-block; width:160px; height:8px; background:var(--line); vertical-align:middle; } #meterFill { height:8px; width:0; background:var(--ok); }
+</style>
+</head>
+<body>
+<h1>Phase 1 test bench: can it hear you?</h1>
+<p><b>Simplest test: <a href="single.html">Note check</a></b> (shows a string and fret, you play it) · <b><a href="follow.html">Follow the song</a></b> (play a whole tab, it waits for each note)</p>
+<p class="muted">Bare-bones harness for checking detection with a real guitar. Use headphones or keep speakers quiet. Nothing is uploaded; everything runs in this tab.</p>
+
+<section>
+  <button id="start">Start mic</button><button id="stop" disabled>Stop</button>
+  <span id="status" class="muted">Mic off.</span> <span id="meter"><div id="meterFill"></div></span>
+  <div id="live">–</div>
+  <div id="liveSub" class="muted"></div>
+  <label><input type="checkbox" id="showRejected"> show rejected sounds in the log (debug)</label>
+  <pre id="log"></pre>
+</section>
+
+<section>
+  <h2>Proof 1: names single notes (goal 18/20, even while talking)</h2>
+  <p class="muted">Press "New round", then play the note shown, anywhere on the neck. Talk normally while you do it. It moves on after each note it hears.</p>
+  <button id="p1start">New round</button><button id="p1skip">Skip (it missed my note)</button>
+  <div id="target">–</div>
+  <div id="p1score"></div>
+  <pre id="p1log"></pre>
+</section>
+
+<section>
+  <h2>Proof 2: riff capture (goal: matches the tab 5/5)</h2>
+  <p class="muted">Paste a tab (6 lines, high e on top), press "Record try", play it, then stop playing. It stops by itself after 2 seconds of quiet.</p>
+  <textarea id="tab" rows="7"></textarea>
+  <div><button id="p2rec">Record try</button><button id="p2stop" disabled>Stop</button><button id="p2reset">Reset tally</button>
+    <span id="p2state" class="muted"></span></div>
+  <div id="p2result"></div>
+  <pre id="p2log"></pre>
+</section>
+
+<section>
+  <h2>Proof 3: silent auto-tuning</h2>
+  <p class="muted">Updates as you play riffs in Proof 2. Detune one string slightly (or a lot), play the riff again, and check it still matches.</p>
+  <div id="tuning"></div>
+  <button id="tuneReset">Reset tuning memory</button>
+</section>
+
+<section>
+  <h2>Recordings</h2>
+  <p class="muted">Save what the mic heard, so a failing case can be re-run with <code>node tools/analyze-wav.js</code>. Or load a WAV to run it through the detector here.</p>
+  <button id="save">Save last 60 s as WAV</button>
+  <input type="file" id="wavIn" accept=".wav,audio/wav">
+  <pre id="fileLog"></pre>
+</section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
