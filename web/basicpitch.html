@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basic Pitch Test</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --panel:#f6f6f4; --ok:#0a7d32; --bad:#b3261e;
+          --bp:#2f6fdb; --yin:#d9822b; --exp:#888; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --panel:#1f1f1f;
+          --ok:#5fd38a; --bad:#ff8a80; --bp:#7aa7ff; --yin:#ffb066; --exp:#777; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; margin:0 auto; max-width:980px; padding:16px; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; margin:18px 0 6px; }
+  .muted { color:var(--muted); } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  button, select { font:inherit; padding:6px 12px; margin:3px 4px 3px 0; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:10px 0; }
+  .row { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
+  #status { min-height:22px; }
+  canvas { width:100%; height:340px; display:block; border:1px solid var(--line); border-radius:6px; background:var(--bg); }
+  .legend span { display:inline-block; margin-right:14px; font-size:13px; }
+  .sw { display:inline-block; width:14px; height:10px; border-radius:2px; vertical-align:middle; margin-right:4px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-weight:600; color:var(--muted); }
+  td.t { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  label.s { font-size:13px; display:inline-flex; align-items:center; gap:6px; margin-right:14px; }
+  input[type=range] { width:120px; }
+  #stats { font-size:13px; }
+  .tableWrap { max-height:420px; overflow:auto; }
+  a { color:var(--bp); }
+</style>
+</head>
+<body>
+<h1>Basic Pitch test bench</h1>
+<p class="muted" style="margin:0">Record a few seconds of guitar (or load a recording, or pick a built-in sample). Spotify's Basic Pitch model and the app's own YIN detector both listen to the same audio, and you see what each one heard. Everything runs in this browser tab; no audio leaves your computer.</p>
+
+<div class="panel">
+  <div class="row">
+    <button id="rec">● Record</button>
+    <button id="stop" disabled>■ Stop &amp; analyse</button>
+    <label class="muted" style="cursor:pointer"><button id="fileBtn" type="button">Load a recording…</button><input type="file" id="file" accept="audio/*" hidden></label>
+    <button id="play" disabled>▶ Play back</button>
+    <button id="save" disabled>Save WAV</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <span class="muted">Built-in samples (synthesised, to check the setup):</span>
+    <select id="sample">
+      <option value="">choose…</option>
+      <option value="single">Single notes: low E, G string, high e 12th</option>
+      <option value="double">Double-stop E2+E4, then the top string alone</option>
+      <option value="chords">Chords strummed: G, C, D, Em</option>
+      <option value="run">Fast run: 8 notes a second</option>
+    </select>
+  </div>
+  <div id="status" class="muted" style="margin-top:6px">Model not loaded yet. It loads (about 2 MB) the first time you analyse something.</div>
+</div>
+
+<div class="panel">
+  <div class="row">
+    <label class="s">Note start sensitivity <input type="range" id="onsetT" min="0.1" max="0.9" step="0.05" value="0.5"> <b id="onsetV">0.50</b></label>
+    <label class="s">Sustain sensitivity <input type="range" id="frameT" min="0.1" max="0.9" step="0.05" value="0.3"> <b id="frameV">0.30</b></label>
+    <label class="s">Shortest note <input type="range" id="minLen" min="20" max="200" step="10" value="60"> <b id="minLenV">60 ms</b></label>
+  </div>
+  <label class="s"><input type="checkbox" id="hideOver"> Hide likely overtones (a quieter note exactly one octave above a louder one that started together)</label>
+  <div class="muted" style="font-size:13px">Lower = hears more (and more ghosts). These re-run instantly, no need to re-record. Defaults are Spotify's.</div>
+</div>
+
+<div class="legend">
+  <span><i class="sw" style="background:var(--bp)"></i>Basic Pitch (bar = how long the note rang, darker = louder)</span>
+  <span><i class="sw" style="background:var(--yin)"></i>YIN (the app's current detector, one note at a time)</span>
+  <span id="expLegend" hidden><i class="sw" style="background:transparent;border:1.5px dashed var(--exp)"></i>what the sample actually contains</span>
+</div>
+<canvas id="roll" width="1900" height="680"></canvas>
+<div id="stats" class="muted"></div>
+
+<h2>What each one heard</h2>
+<div class="tableWrap">
+<table>
+  <thead><tr><th>Time</th><th>Basic Pitch</th><th>Chord?</th><th>YIN</th><th id="expHead" hidden>Actually played</th></tr></thead>
+  <tbody id="rows"><tr><td colspan="5" class="muted">Nothing analysed yet.</td></tr></tbody>
+</table>
+</div>
+
+<p class="muted" style="font-size:13px">Notes that start within 60 ms of each other are grouped as one strum. Basic Pitch hears pitches, not strings, so the same note on two strings shows once. Test bench only; the main play page doesn't use Basic Pitch.</p>
+<script type="module" src="basicpitch.js"></script>
+</body>
+</html>
