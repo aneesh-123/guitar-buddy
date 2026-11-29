@@ -38,7 +38,7 @@ export function summariseRun(stats, skipped = [], o = {}) {
     // after a skip (the listener missed it) the time is unknown, so the next gap is too
     prevT = sk.has(s.index) ? null : s.hitTime ?? prevT;
     if (gap != null && gap > 0) gaps.push(gap);
-    return { index: s.index, tries: s.tries, wrong: [...(s.wrong || [])], missed: !!s.missed, skipped: sk.has(s.index), gap, pause: false };
+    return { index: s.index, tries: s.tries, wrong: [...(s.wrong || [])], partials: s.partials || 0, missed: !!s.missed, skipped: sk.has(s.index), gap, pause: false };
   });
   const sorted = [...gaps].sort((a, b) => a - b);
   const pace = sorted.length ? sorted[sorted.length >> 1] : null;
@@ -46,14 +46,14 @@ export function summariseRun(stats, skipped = [], o = {}) {
   const hits = stats.filter((s) => s.hitTime != null).map((s) => s.hitTime);
   return {
     notes, pace,
-    firstTry: notes.filter((n) => n.tries === 1 && !n.missed && !n.skipped && !n.wrong.length).length,
+    firstTry: notes.filter((n) => n.tries === 1 && !n.missed && !n.skipped && !n.wrong.length && !n.partials).length,
     seconds: hits.length > 1 ? hits[hits.length - 1] - hits[0] : 0,
   };
 }
 
 /** Problems at one note in one run: each wrong try counts, plus a pause, plus a miss. Skips don't (that was the listener). */
 function problems(n) {
-  return { wrong: n.wrong.length, pause: n.pause ? 1 : 0, missed: n.missed && !n.skipped ? 1 : 0 };
+  return { wrong: n.wrong.length + (n.partials || 0), partial: n.partials || 0, pause: n.pause ? 1 : 0, missed: n.missed && !n.skipped ? 1 : 0 };
 }
 
 /**
@@ -71,8 +71,8 @@ export function findTroubleSpots(runs, tabNotes, o = {}) {
       const p = problems(n);
       const total = p.wrong + p.pause + p.missed;
       if (!total) continue;
-      const e = per.get(n.index) || { score: 0, runsWith: 0, wrong: new Map(), pauses: 0, misses: 0 };
-      e.score += total; e.runsWith++; e.pauses += p.pause; e.misses += p.missed;
+      const e = per.get(n.index) || { score: 0, runsWith: 0, wrong: new Map(), partials: 0, pauses: 0, misses: 0 };
+      e.score += total; e.runsWith++; e.pauses += p.pause; e.misses += p.missed; e.partials += p.partial;
       for (const m of n.wrong) e.wrong.set(m, (e.wrong.get(m) || 0) + 1);
       per.set(n.index, e);
     }
@@ -95,6 +95,7 @@ export function findTroubleSpots(runs, tabNotes, o = {}) {
         const [m, k] = [...e.wrong.entries()].sort((a, b) => b[1] - a[1])[0];
         bits.push(`played ${midiToName(m)} instead${k > 1 ? ` (${k}×)` : ''}`);
       }
+      if (e.partials) bits.push(`only some of the strings rang${e.partials > 1 ? ` (${e.partials}×)` : ''}`);
       if (e.pauses) bits.push(`paused before it${e.pauses > 1 ? ` in ${e.pauses} runs` : ''}`);
       if (e.misses) bits.push('skipped past it');
       return `${name(i)}: ${bits.join(', ')}`;

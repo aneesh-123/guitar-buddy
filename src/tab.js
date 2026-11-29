@@ -33,7 +33,7 @@ function stripLabel(line) {
  *   at: Array<{line, col, len}>}>, warnings:string[]}}
  * `at` = where the fret number(s) sit in the original text (for highlighting).
  * `notes` is in playing order. Notes that share a column (a chord) are merged into one
- * entry whose `chord` lists every pitch; the detector is single-note so any one counts.
+ * entry whose `chord` lists every pitch (and `shape` every {string, fret, midi}); the detector is single-note so any one counts.
  */
 export function parseTab(text, tuning = STANDARD_TUNING) {
   const lines = text.replace(/\r/g, '').split('\n');
@@ -71,6 +71,7 @@ export function parseTab(text, tuning = STANDARD_TUNING) {
     const last = notes[notes.length - 1];
     if (last && last.column === r.column) {
       (last.chord ||= [last.midi]).push(midi);
+      (last.shape ||= [{ string: last.string, fret: last.fret, midi: last.midi }]).push({ string: r.string, fret: r.fret, midi });
       last.at.push(r.at);
       continue;
     }

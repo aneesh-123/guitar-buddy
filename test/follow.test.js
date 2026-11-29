@@ -87,3 +87,60 @@ test('a note left ringing does not count as the next note, even when the tab rep
     assert.equal(f.index, 1, `${midiToName(m1)} ringing was taken as ${midiToName(m2)}`);
   }
 });
+
+test('two-string shapes need every string: both pass, either one alone does not', async () => {
+  const { pluck, mixInto, noise, rng } = await import('./synth.js');
+  const { midiToFreq, midiToName } = await import('../src/notes.js');
+  for (const ch of [[40, 64], [47, 64], [50, 69], [45, 52]]) {
+    for (const play of ['both', 'low', 'high']) {
+      let hits = 0, partials = 0;
+      for (let seed = 1; seed <= 6; seed++) {
+        const r = rng(seed);
+        const audio = new Float32Array(48000 * 2);
+        const ms = play === 'both' ? ch : play === 'low' ? [ch[0]] : [ch[1]];
+        ms.forEach((m, j) => mixInto(audio, pluck(midiToFreq(m), { dur: 1.4, amp: 0.15 + 0.2 * r(), seed: seed * 5 + j }), 24000 + Math.round(r() * 150)));
+        mixInto(audio, noise(audio.length, 0.0005, seed), 0);
+        const exp = [{ index: 0, string: 6, fret: 0, midi: ch[0], name: midiToName(ch[0]), technique: 'pick', chord: ch, at: [] }];
+        const f = new TabFollower({ sampleRate: 48000, expected: exp });
+        const evs = [];
+        for (let i = 0; i < audio.length; i += 128) evs.push(...f.process(audio.subarray(i, i + 128)));
+        if (evs.some((e) => e.type === 'hit')) hits++;
+        if (evs.some((e) => e.type === 'partial')) partials++;
+      }
+      const name = ch.map(midiToName).join('+') + ' playing ' + play;
+      if (play === 'both') assert.ok(hits >= 5, `${name}: only ${hits}/6 accepted`);
+      else { assert.equal(hits, 0, `${name}: accepted ${hits}/6`); assert.ok(partials >= 5, `${name}: only ${partials}/6 told which string is missing`); }
+    }
+  }
+});
+
+test('Blinding Lights excerpt (two-string shapes, pull-offs) can be followed start to finish', async () => {
+  const { SONGS } = await import('../web/songs.js');
+  const { parseTab } = await import('../src/tab.js');
+  const { pluck, mixInto, noise, rng } = await import('./synth.js');
+  const { midiToFreq } = await import('../src/notes.js');
+  const s = SONGS.find((x) => /Blinding/.test(x.title));
+  if (!s) return;
+  const { notes } = parseTab(s.tab);
+  for (let seed = 1; seed <= 2; seed++) {
+    const r = rng(seed);
+    const step = 0.45;
+    const audio = new Float32Array(Math.round((notes.length * step + 4) * 48000));
+    // like a real guitar: each string rings on (up to 2 s) until that string is played again,
+    // so e.g. the open D keeps ringing under the pull-off after the D + A shape
+    const evs0 = [];
+    notes.forEach((n, i) => (n.shape || [{ string: n.string, midi: n.midi }]).forEach((p) =>
+      evs0.push({ t: 0.5 + i * step, string: p.string, midi: p.midi, legato: n.technique === 'legato' })));
+    evs0.forEach((e, k) => {
+      const next = evs0.slice(k + 1).find((x) => x.string === e.string);
+      const dur = Math.min(2, (next ? next.t : e.t + 2) - e.t);
+      mixInto(audio, pluck(midiToFreq(e.midi), { dur: Math.max(0.05, dur), amp: (0.18 + 0.1 * r()) * (e.legato ? 0.6 : 1), legato: e.legato, seed: seed * 100 + k }), Math.round(e.t * 48000));
+    });
+    mixInto(audio, noise(audio.length, 0.0005, seed), 0);
+    const f = new TabFollower({ sampleRate: 48000, expected: notes });
+    const evs = [];
+    for (let i = 0; i < audio.length; i += 128) evs.push(...f.process(audio.subarray(i, i + 128)));
+    assert.ok(f.done, `seed ${seed}: stuck at note ${f.index + 1} (${notes[f.index]?.name})`);
+    assert.equal(evs.filter((e) => e.type === 'wrong' || e.type === 'partial').length, 0, evs.filter((e) => e.type === 'wrong' || e.type === 'partial').map((e) => `${e.type} at ${e.index + 1}`).join(', '));
+  }
+});

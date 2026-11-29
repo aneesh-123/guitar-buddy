@@ -1,6 +1,6 @@
 // Guitar Buddy: play the song, it follows you, then it shows where you struggle and
 // lets you practise just that part.
-import { TabFollower, TuningEstimator, parseTab, summariseRun, findTroubleSpots, STRING_NAMES } from '../src/index.js';
+import { TabFollower, TuningEstimator, parseTab, summariseRun, findTroubleSpots, STRING_NAMES, midiToName as midiName } from '../src/index.js';
 import { encodeWav } from '../src/wav.js';
 import { SONGS } from './songs.js';
 import { drawFretboard, likelyPosition, describeMiss } from './fretboard.js';
@@ -56,7 +56,8 @@ function renderTab() {
 
 function drawBoard() {
   const n = playingIdx >= 0 ? notes[playingIdx] : follower && follower.current;
-  drawFretboard($('board'), { target: n ? { string: n.string, fret: n.fret, label: n.name } : null, played: playingIdx >= 0 ? null : played });
+  const also = n && n.shape ? n.shape.slice(1).map((p) => ({ string: p.string, fret: p.fret, label: midiName(p.midi) })) : [];
+  drawFretboard($('board'), { target: n ? { string: n.string, fret: n.fret, label: n.shape ? midiName(n.shape[0].midi) : n.name, also } : null, played: playingIdx >= 0 ? null : played });
 }
 
 function showNext() {
@@ -64,8 +65,9 @@ function showNext() {
   if (playingIdx >= 0) { $('next').textContent = 'Listen…'; return; }
   const n = follower && follower.current;
   if (!n) { $('next').textContent = ''; return; }
-  const where = `${ORD[n.string]} string (${STRING_NAMES[n.string]}), ${n.fret === 0 ? 'open' : 'fret ' + n.fret}`;
-  $('next').textContent = `${where} · ${n.name}` + (n.technique === 'legato' ? ' · hammer-on/pull-off' : '');
+  const one = (s, f) => `${ORD[s]} string (${STRING_NAMES[s]}), ${f === 0 ? 'open' : 'fret ' + f}`;
+  const where = n.shape ? n.shape.map((p) => one(p.string, p.fret)).join(' + ') + ' together' : one(n.string, n.fret);
+  $('next').textContent = `${where} · ${n.shape ? n.shape.map((p) => midiName(p.midi)).join(' + ') : n.name}` + (n.technique === 'legato' ? ' · hammer-on/pull-off' : '');
   if (follower && !practice) $('status').textContent = `Run ${runs.length + 1} · note ${follower.index + 1} of ${notes.length}`;
 }
 
@@ -95,7 +97,15 @@ function onFollow(ev) {
   } else if (ev.type === 'wrong') {
     const pos = likelyPosition(ev.heardMidi, ev.expected);
     played = pos ? { ...pos, label: ev.heardName, state: 'bad', at: performance.now() } : null;
-    $('heard').innerHTML = `<span class="badc">That was ${ev.heardName}; this note is ${ev.expected.name}.</span> ` + (pos ? describeMiss(pos, ev.expected) : '');
+    const off = ev.heardMidiFloat != null ? ev.heardMidiFloat - ev.expected.midi : 9;
+    $('heard').innerHTML = Math.abs(off) < 0.75
+      // halfway between two notes: probably the right fret on a string that's out of tune
+      ? `<span class="badc">That sounded ${Math.round(Math.abs(off) * 100)} cents ${off < 0 ? 'flat' : 'sharp'} of ${ev.expected.name}.</span> If you're on the right fret, your ${STRING_NAMES[ev.expected.string]} string may need tuning.`
+      : `<span class="badc">That was ${ev.heardName}; this note is ${ev.expected.name}.</span> ` + (pos ? describeMiss(pos, ev.expected) : '');
+  } else if (ev.type === 'partial') {
+    const strings = ev.expected.at.length;
+    $('heard').innerHTML = `<span class="badc">Heard ${ev.heard.join(' + ')}, but not ${ev.missing.join(' + ')}.</span> ` +
+      `This one is ${strings} strings at once; strike them together.`;
   } else if (ev.type === 'missed') {
     $('heard').innerHTML = `<span class="badc">Looks like you moved on past ${ev.expected.name}.</span>`;
   } else if (ev.type === 'done') {
@@ -167,7 +177,7 @@ function dots() { $('pDots').innerHTML = Array.from({ length: CLEAN_NEEDED }, (_
 
 function practiceRunDone() {
   const r = summariseRun(follower.stats, skipped);
-  const bad = r.notes.filter((n) => n.wrong.length || (n.missed && !n.skipped) || n.pause);
+  const bad = r.notes.filter((n) => n.wrong.length || n.partials || (n.missed && !n.skipped) || n.pause);
   if (!bad.length) {
     practice.clean++;
     if (practice.clean >= CLEAN_NEEDED) {
@@ -179,7 +189,7 @@ function practiceRunDone() {
   } else {
     practice.clean = 0;
     const n = bad[0];
-    const what = n.wrong.length ? 'a wrong note' : n.pause ? 'a pause' : 'a miss';
+    const what = n.partials ? 'a missing string' : n.wrong.length ? 'a wrong note' : n.pause ? 'a pause' : 'a miss';
     $('pMsg').innerHTML = `<span class="badc">${what[0].toUpperCase() + what.slice(1)} at note ${n.index + 1} (${notes[n.index].name}).</span> Again from the start of the part.`;
   }
   dots();

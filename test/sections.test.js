@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { parseTab } from '../src/tab.js';
 import { SectionPlan, splitPhrases } from '../src/sections.js';
 import { TabFollower } from '../src/follow.js';
-import { renderNotes, rng } from './synth.js';
+import { renderNotes, rng, pluck, mixInto } from './synth.js';
+import { midiToFreq } from '../src/notes.js';
 import { SONGS } from '../web/songs.js';
 
 test('every built-in song splits into short phrases that cover it in order', () => {
@@ -54,12 +55,14 @@ function playLoop(list, times, { step = 0.45, seed = 1 } = {}) {
   const played = [];
   for (let k = 0; k < times; k++) {
     for (const n of list) {
-      played.push({ time: t + (r() * 2 - 1) * 0.03, midi: n.midi, cents: 0, legato: n.technique === 'legato', amp: 0.18 + 0.12 * r() });
+      played.push({ time: t + (r() * 2 - 1) * 0.03, midi: n.midi, cents: 0, legato: n.technique === 'legato', amp: 0.18 + 0.12 * r(), extra: (n.chord || []).slice(1) });
       t += step;
     }
     t += 0.4; // a short breath before going round again
   }
-  return renderNotes(played, { tail: 1, seed: seed * 31 });
+  const audio = renderNotes(played, { tail: 1, seed: seed * 31 });
+  played.forEach((p, i) => p.extra.forEach((m, j) => mixInto(audio, pluck(midiToFreq(m), { dur: step + 0.3, amp: p.amp, seed: seed * 911 + i * 5 + j }), Math.round(p.time * 48000))));
+  return audio;
 }
 
 test('looping a phrase and then moving on works with one listener (every built-in song, first 3 steps)', () => {

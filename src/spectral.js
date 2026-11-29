@@ -160,3 +160,59 @@ export function newSound(pre, post, { overSub = 1.0 } = {}) {
   for (let i = 0; i < n; i++) out[i] = aRe[i] / n;
   return out;
 }
+
+/**
+ * Is each note of a chord actually sounding? Single-pitch methods can't tell: if the
+ * shape is low E + high e, the low E's 4th harmonic *is* the high e, so the low E alone
+ * looks like both. Per note:
+ *  - if it has harmonics no other chord note shares (in its first few), the energy there
+ *    must be a real part of what's new since the onset;
+ *  - if all its harmonics are shared (it's an octave or a fifth-above-the-octave of a lower
+ *    string), they must stand out above the lower string's own neighbouring harmonics.
+ * Uses the onset difference (post minus pre) so notes that were already ringing don't count.
+ * @returns {Array<{midi:number, present:boolean, score:number, how:'own'|'excess'}>}
+ */
+export function chordPresence(pre, post, sr, midis, { ownMinDb = -16, excessMinDb = 3, maxHz = 4000 } = {}) {
+  let nfft = 1;
+  while (nfft < post.length * 2) nfft <<= 1;
+  const A = magnitude(post, nfft);
+  const B = pre ? magnitude(pre, nfft) : null;
+  const binHz = sr / nfft;
+  const P = (f) => { // new power near f (±1.5%)
+    let m = 0;
+    for (let k = Math.max(0, Math.floor((f * 0.985) / binHz)); k <= Math.min(A.length - 1, Math.ceil((f * 1.015) / binHz)); k++) {
+      const r = A[k] * A[k] - (B ? B[k] * B[k] : 0);
+      if (r > m) m = r;
+    }
+    return m;
+  };
+  const freqs = midis.map((m) => 440 * Math.pow(2, (m - 69) / 12));
+  const isShared = (f, self) => freqs.some((g, j) => j !== self && (() => {
+    const h = Math.round(f / g);
+    return h >= 1 && Math.abs(1200 * Math.log2(f / (h * g))) < 30;
+  })());
+  // total new power on all the chord's harmonics, as the reference
+  let total = 0;
+  const seen = new Set();
+  freqs.forEach((f) => { for (let h = 1; h * f < maxHz; h++) { const k = Math.round((h * f) / binHz / 2); if (!seen.has(k)) { seen.add(k); total += P(h * f); } } });
+  const db = (x) => 10 * Math.log10(x + 1e-20);
+  return freqs.map((f, i) => {
+    const own = [];
+    for (let h = 1; h <= 6 && h * f < maxHz; h++) if (!isShared(h * f, i)) own.push(h);
+    if (own.some((h) => h <= 4)) {
+      const e = own.reduce((s, h) => s + P(h * f), 0);
+      const score = db(e) - db(total);
+      return { midi: midis[i], present: score >= ownMinDb, score, how: 'own' };
+    }
+    // every low harmonic is shared with a lower note: look for it standing out
+    const lower = freqs.filter((g, j) => j !== i && g < f).sort((a, b) => a - b)[0];
+    const ex = [];
+    for (let h = 1; h <= 3 && h * f < maxHz; h++) {
+      const F = h * f;
+      const nb = Math.max(P(F - lower), P(F + lower));
+      ex.push(db(P(F)) - db(nb));
+    }
+    const score = ex.length ? ex.reduce((s, v) => s + v, 0) / ex.length : -99;
+    return { midi: midis[i], present: score >= excessMinDb, score, how: 'excess' };
+  });
+}

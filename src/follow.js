@@ -13,11 +13,12 @@
 //   {type:'hit',   index, expected, time, tries, latencyMs, centsOff}
 //   {type:'wrong', index, expected, heardMidi, heardName, time}   a clear pluck of a different note
 //   {type:'missed', index, expected, time}  they moved on to the next note (resync)
+//   {type:'partial', index, expected, time, heard:[names], missing:[names]}  only some strings of a chord shape rang
 //   {type:'done',  stats}                                         reached the end of the tab
 // `stats` = per expected note: {index, name, string, fret, tries, wrong:[midi...], hitTime}
 import { NoteDetector } from './detector.js';
 import { Yin } from './yin.js';
-import { newSound } from './spectral.js';
+import { newSound, chordPresence } from './spectral.js';
 import { midiToFreq, midiToName, freqToMidiFloat } from './notes.js';
 
 export const FOLLOW_DEFAULTS = {
@@ -67,7 +68,7 @@ export class TabFollower {
     this.det = new NoteDetector({ sampleRate: this.sr, ...this.o.detector });
     this.index = 0;
     this.pending = [];   // onsets waiting for enough audio: {t, evalAt, attempt}
-    this.stats = this.expected.map((e) => ({ index: e.index, name: e.name, string: e.string, fret: e.fret, tries: 0, wrong: [], hitTime: null, missed: false }));
+    this.stats = this.expected.map((e) => ({ index: e.index, name: e.name, string: e.string, fret: e.fret, tries: 0, wrong: [], partials: 0, hitTime: null, missed: false }));
     this.legatoHold = 0;
     this.nextPoll = 0;
     this.lastHitT = -1;
@@ -104,7 +105,7 @@ export class TabFollower {
     }
     this._checkWrong(out);
     // soft plucks that made no clear onset: poll for the expected pitch
-    if (!this.done && this.o.soft && this.current.technique !== 'legato' && now >= this.nextPoll) {
+    if (!this.done && this.o.soft && this.current.technique !== 'legato' && !this.current.chord && now >= this.nextPoll) {
       this.nextPoll = now + this.o.legatoPollSec;
       this._softPoll(now, out);
     }
@@ -134,13 +135,13 @@ export class TabFollower {
     this.missedOnsets = [];
     this.legatoHold = 0;
     this.lastHitT = this.det.time > 0 ? this.det.time : -1;
-    this.stats.forEach((s, k) => { if (k >= index) { s.tries = 0; s.wrong = []; s.hitTime = null; s.missed = false; } });
+    this.stats.forEach((s, k) => { if (k >= index) { s.tries = 0; s.wrong = []; s.partials = 0; s.hitTime = null; s.missed = false; } });
   }
 
   /** Follow a different list of notes (e.g. the next phrase) without restarting the listener. */
   setExpected(expected, index = 0) {
     this.expected = expected;
-    this.stats = expected.map((e) => ({ index: e.index, name: e.name, string: e.string, fret: e.fret, tries: 0, wrong: [], hitTime: null, missed: false }));
+    this.stats = expected.map((e) => ({ index: e.index, name: e.name, string: e.string, fret: e.fret, tries: 0, wrong: [], partials: 0, hitTime: null, missed: false }));
     this.restart(index);
   }
 
@@ -185,6 +186,7 @@ export class TabFollower {
     const t0 = p.t + this.o.skipAttackSec + p.attempt * this.o.retryAfterSec;
     const x = this.det.samplesAt(t0, this.F);
     if (!x) return;
+    if (exp.chord) return this._judgeChord(p, x, exp, out);
     let v = this._verdict(x, exp);
     if (v.kind !== 'hit') {
       // try again on "what's new since the onset" (strips a voice that was already going)
@@ -198,6 +200,26 @@ export class TabFollower {
       return;
     }
     this.missedOnsets.push(p.t);
+  }
+
+  /** Two or more strings at once: every one of them has to be sounding. */
+  _judgeChord(p, x, exp, out) {
+    const pre = this.det.samplesAt(p.t - 0.003 - this.F / this.sr, this.F);
+    const res = chordPresence(pre, x, this.sr, exp.chord);
+    if (res.every((r) => r.present)) return this._hit(p.t, { kind: 'hit' }, this.det.time, out);
+    if (p.attempt === 0) {
+      this.pending.unshift({ t: p.t, evalAt: p.evalAt + this.o.retryAfterSec, attempt: 1 });
+      return;
+    }
+    const got = res.filter((r) => r.present).map((r) => r.midi);
+    if (got.length) {
+      // part of the shape rang: tell them which string is missing (not a wrong note)
+      const st = this.stats[this.index];
+      st.tries++; st.partials++;
+      this.lastHitT = p.t; // this pluck is dealt with; don't also call it a wrong note
+      this._emit({ type: 'partial', index: this.index, expected: exp, time: p.t,
+        heard: got.map(midiToName), missing: res.filter((r) => !r.present).map((r) => midiToName(r.midi)) }, out);
+    } else this.missedOnsets.push(p.t);
   }
 
   _checkWrong(out) {
@@ -234,7 +256,7 @@ export class TabFollower {
       }
       st.tries++;
       st.wrong.push(n.midi);
-      this._emit({ type: 'wrong', index: this.index, expected: exp, heardMidi: n.midi, heardName: n.name, time: n.time }, out);
+      this._emit({ type: 'wrong', index: this.index, expected: exp, heardMidi: n.midi, heardName: n.name, heardMidiFloat: n.midiFloat, time: n.time }, out);
     }
     this.recentPlucks = keep;
     this.missedOnsets = this.missedOnsets.filter((t) => this.det.time - t < 1);

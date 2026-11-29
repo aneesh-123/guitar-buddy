@@ -57,6 +57,10 @@ export function drawFretboard(svg, { target = null, played = null } = {}) {
     el('line', { x1: left, x2: W - right, y1: y(s), y2: y(s), class: 'string', 'stroke-width': 0.8 + (s - 1) * 0.35 });
     el('text', { x: 8, y: y(s) + 4, class: 'sname' }, ['e', 'B', 'G', 'D', 'A', 'E'][s - 1]);
   }
+  for (const t of target?.also || []) {
+    el('circle', { cx: x(t.fret), cy: y(t.string), r: 12, class: 'target' });
+    if (t.label) el('text', { x: x(t.fret), y: y(t.string) - 16, class: 'tlabel' }, t.label);
+  }
   if (target) {
     el('circle', { cx: x(target.fret), cy: y(target.string), r: 12, class: 'target' });
     if (target.label) el('text', { x: x(target.fret), y: y(target.string) - 16, class: 'tlabel' }, target.label);
