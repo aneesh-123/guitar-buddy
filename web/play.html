@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="version" content="202611292144">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guitar Buddy</title>
 <style>
@@ -90,11 +91,13 @@
     <button id="loadOwn">Load</button>
   </details>
   <p>
-    <a href="#" id="save">Save the last 20 s of audio</a> (if it keeps missing something, send this file to Claude) ·
+    <a href="tune.html"><b>Help tune it to your guitar</b></a> (3 min) · <a href="#" id="save">Save the last 20 s of audio</a> (if it keeps missing something, send this file to Claude) ·
     <a href="#" id="forget">Forget this song's history</a> ·
     <a href="follow.html">Old test bench</a>
+    · <span id="ver"></span>
   </p>
 </footer>
-<script type="module" src="play.js"></script>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202611292144","../src/compare.js":"../src/compare.js?v=202611292144","../src/detector.js":"../src/detector.js?v=202611292144","../src/fft.js":"../src/fft.js?v=202611292144","../src/follow.js":"../src/follow.js?v=202611292144","../src/index.js":"../src/index.js?v=202611292144","../src/notes.js":"../src/notes.js?v=202611292144","../src/riff.js":"../src/riff.js?v=202611292144","../src/sections.js":"../src/sections.js?v=202611292144","../src/spectral.js":"../src/spectral.js?v=202611292144","../src/tab.js":"../src/tab.js?v=202611292144","../src/tuning.js":"../src/tuning.js?v=202611292144","../src/videosync.js":"../src/videosync.js?v=202611292144","../src/wav.js":"../src/wav.js?v=202611292144","../src/yin.js":"../src/yin.js?v=202611292144","./app.js":"./app.js?v=202611292144","./follow.js":"./follow.js?v=202611292144","./fretboard.js":"./fretboard.js?v=202611292144","./play.js":"./play.js?v=202611292144","./playback.js":"./playback.js?v=202611292144","./single.js":"./single.js?v=202611292144","./songs.js":"./songs.js?v=202611292144","./tune.js":"./tune.js?v=202611292144","./video.js":"./video.js?v=202611292144"}}</script>
+<script type="module" src="play.js?v=202611292144"></script>
 </body>
 </html>
