@@ -55,7 +55,11 @@ export class VideoPanel {
    * except the times.
    */
   async startAutoLink() {
-    if (!this.player || !this.ready) { $('ytMsg').textContent = 'Load a video first.'; return; }
+    const why = !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia
+      ? "Auto-link needs Chrome or Edge on a computer. Phones and tablets can't share a tab's sound."
+      : !this.player ? 'First paste a YouTube link in the box above and press Load video.'
+      : !this.ready ? 'The video is still loading. Try again in a second.' : '';
+    if (why) { $('ytMsg').textContent = why; return; }
     let stream;
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
@@ -203,7 +207,6 @@ export class VideoPanel {
     else h = '<b>Linked.</b> Click a note, or drag across several, to watch that part. Off somewhere? Run Auto-link again.';
     $('syncHelp').innerHTML = h;
     $('marks').textContent = n ? `${n} of ${this.sync.notes.length} notes linked.` : '';
-    $('autoLink').disabled = !this.player || !navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia;
     $('watchSel').disabled = !(n >= 1 && this.player);
   }
 }
