@@ -18,7 +18,9 @@ Logic: `src/coach.js` (`summariseRun`, `findTroubleSpots`).
 
 `web/library.html`: paste a YouTube link, a tab, or any song link and it becomes a card (title guessed from the
 video title, the tab's first line, or the link). Open a card for notes, tabs, videos and links. **Practise** on a
-tab opens it on the play-along page. Stored in the browser (`localStorage` key `gb-library`), with backup download/load.
+tab opens it on the play-along page. Pastes for the same song are grouped even when names differ
+(word match ignoring order, case and filler like "guitar lesson"); each grouping can be undone, items can be moved,
+songs merged, and older look-alike cards get a "Group them" suggestion. Stored in the browser (`localStorage` key `gb-library`), with backup download/load.
 
 The pages below (Follow the song, video lesson, note check, proofs) are the older test bench.
 

@@ -29,6 +29,7 @@
   .card .body { padding:10px 12px; }
   .card .t { font-weight:700; line-height:1.25; }
   .card .c { font-size:13px; color:var(--muted); margin-top:4px; }
+  .suggest { background:var(--curbg); border-radius:10px; padding:8px 12px; margin:0 0 8px; font-size:15px; }
   .empty { padding:30px 10px; text-align:center; color:var(--muted); border:2px dashed var(--line); border-radius:12px; }
   /* expanded song */
   #song[hidden] { display:none; }
@@ -41,6 +42,7 @@
   .item:first-of-type { border-top:0; padding-top:0; }
   .item .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .item .row .grow { flex:1; min-width:120px; }
+  select.small { font:inherit; font-size:14px; padding:3px 6px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--fg); max-width:170px; }
   .item input.ititle { font-weight:600; border-color:transparent; padding:2px 6px; background:transparent; }
   .item input.ititle:hover, .item input.ititle:focus { border-color:var(--line); background:var(--bg); }
   .vid { position:relative; aspect-ratio:16/9; max-width:560px; background:#000 center/cover no-repeat; border-radius:8px; margin-top:6px; cursor:pointer; border:0; padding:0; width:100%; display:block; }
@@ -65,6 +67,7 @@
   <textarea id="paste" placeholder="Paste a YouTube link, a tab, or any song link here. It becomes a card. (Or just type a song name and press Enter.)"></textarea>
   <div id="msg" class="muted"></div>
   <input type="search" id="find" placeholder="Search your songs" hidden>
+  <div id="suggest"></div>
   <div id="grid" class="grid" style="margin-top:10px"></div>
 </div>
 
@@ -72,7 +75,9 @@
   <div class="song-head">
     <button id="close">← All songs</button>
     <input type="text" id="sTitle" aria-label="Song title">
+    <select id="merge" class="small" aria-label="Merge with another song"></select>
   </div>
+  <div id="moved" class="muted" style="font-size:14px;min-height:20px"></div>
   <section>
     <h2>My notes</h2>
     <textarea id="sNotes" rows="4" placeholder="Anything you want to remember: capo, strumming pattern, the bit that trips you up…"></textarea>
@@ -158,6 +163,41 @@ function cleanTitle(t) {
     .replace(/^[-–—:\s]+|[-–—:\s]+$/g, '');
   return s || t.trim();
 }
+// ---------- is it the same song? ----------
+// Compare the meaningful words of two names, ignoring order, case, accents and filler like
+// "official video", "guitar lesson", "by". "Oasis - Wonderwall" matches "Wonderwall – Oasis" and
+// "How to play Wonderwall (easy)"; "Wonderwall" alone also matches "Wonderwall Oasis".
+const FILLER = new Set(('the a an and of by ft feat featuring official music video audio lyrics lyric version live remaster remastered '
+  + 'hd 4k lesson lessons tutorial guitar easy easiest simple chords chord tab tabs how to play playing cover acoustic electric '
+  + 'part intro solo riff beginner beginners full song complete accurate fingerstyle strumming pattern ver pro bass ukulele').split(' '));
+function words(t) {
+  return new Set(String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’`]/g, '')
+    .split(/[^a-z0-9]+/).filter((w) => w && !FILLER.has(w) && !/^\d{4,}$/.test(w)));
+}
+function sameSong(a, b) {
+  const A = words(a), B = words(b);
+  if (!A.size || !B.size) return false;
+  let shared = 0; for (const w of A) if (B.has(w)) shared++;
+  const small = Math.min(A.size, B.size), big = Math.max(A.size, B.size);
+  if (shared === small && (shared >= 2 || [...(A.size <= B.size ? A : B)][0].length >= 4)) return true;  // one name contains the other
+  return shared >= 3 && shared / big >= 0.75;                                                         // mostly the same words
+}
+function namesOf(s) {
+  return [s.title, ...(s.aliases || []), ...s.items.filter((i) => i.type !== 'tab' || i.title).map((i) => i.title)];
+}
+function findSong(guess, exceptId) {
+  let best = null, bestScore = 0;
+  for (const s of lib.songs) {
+    if (s.id === exceptId) continue;
+    for (const n of namesOf(s)) {
+      if (!sameSong(guess, n)) continue;
+      const score = (String(n).trim().toLowerCase() === guess.trim().toLowerCase() ? 2 : 1) + (n === s.title ? 0.5 : 0);
+      if (score > bestScore) { best = s; bestScore = score; }
+    }
+  }
+  return best;
+}
+
 function titleFromUrl(url) {
   try {
     const u = new URL(url);
@@ -226,10 +266,24 @@ async function handlePaste(raw, here) {
       if (!item) { s.notes = (s.notes ? s.notes.trimEnd() + '\n' : '') + guess; touch(s); }
       save(); renderSong(); return;
     }
-    const same = lib.songs.find((s) => s.title.trim().toLowerCase() === guess.trim().toLowerCase());
-    if (same) {
+    const same = findSong(guess);
+    if (same && !item) {
+      say(`You already have “${same.title}”. `, false, same.id);
+    } else if (same) {
+      const before = same.notes;
       addItem(same, item); save(); render();
-      say(`Added to “${same.title}”. `, false, same.id);
+      say(`Looks like “${same.title}”, so I added it there. `, false, same.id);
+      const it = item.type !== 'note' && same.items[same.items.length - 1];
+      const undo = document.createElement('button'); undo.className = 'link'; undo.textContent = 'Not the same song? Make it its own card';
+      undo.onclick = () => {
+        if (it) same.items = same.items.filter((x) => x !== it); else same.notes = before;
+        touch(same);
+        const s = { id: uid(), title: guess, notes: '', items: [], created: Date.now(), updated: Date.now() };
+        if (it) s.items.push(it); else s.notes = item.text;
+        lib.songs.unshift(s); keepApart(s, same); save(); render();
+        say(`Made a separate card for “${s.title}”. `, false, s.id);
+      };
+      $('msg').append(' · ', undo);
     } else {
       const s = { id: uid(), title: guess, notes: '', items: [], created: Date.now(), updated: Date.now() };
       addItem(s, item); lib.songs.unshift(s); save(); render();
@@ -272,7 +326,31 @@ function countLine(s) {
   if (s.notes && s.notes.trim()) bits.push('notes');
   return bits.join(' · ') || 'Nothing added yet';
 }
+// Cards made earlier that look like the same song: offer to group them (never automatic).
+const pairKey = (a, b) => [a.id, b.id].sort().join('|');
+function keepApart(a, b) { lib.apart = [...new Set([...(lib.apart || []), pairKey(a, b)])]; }
+function lookAlikes() {
+  const out = [], apart = new Set(lib.apart || []);
+  for (let i = 0; i < lib.songs.length; i++) for (let j = i + 1; j < lib.songs.length; j++) {
+    const a = lib.songs[i], b = lib.songs[j];
+    if (apart.has(pairKey(a, b))) continue;
+    if (namesOf(a).some((x) => namesOf(b).some((y) => sameSong(x, y)))) out.push([a, b]);
+  }
+  return out;
+}
+function renderSuggest() {
+  const box = $('suggest'); box.innerHTML = '';
+  for (const [a, b] of lookAlikes().slice(0, 3)) {
+    const d = document.createElement('div'); d.className = 'suggest';
+    const keep = a.items.length >= b.items.length ? a : b, other = keep === a ? b : a;
+    d.append(`“${other.title}” and “${keep.title}” look like the same song. `);
+    d.append(btn('Group them', () => { mergeInto(other, keep, true); render(); }, 'small primary'));
+    d.append(btn('No, keep separate', () => { keepApart(a, b); save(); render(); }));
+    box.append(d);
+  }
+}
 function render() {
+  renderSuggest();
   const q = $('find').value.trim().toLowerCase();
   $('find').hidden = lib.songs.length < 6;
   const list = lib.songs.filter((s) => !q || s.title.toLowerCase().includes(q) || (s.notes || '').toLowerCase().includes(q));
@@ -293,7 +371,7 @@ function render() {
 function openSong(id) {
   openId = id; $('home').hidden = true; $('song').hidden = false;
   history.replaceState(null, '', '#' + id);
-  renderSong(); window.scrollTo(0, 0);
+  $('moved').textContent = ''; renderSong(); window.scrollTo(0, 0);
 }
 function closeSong() {
   openId = null; $('song').hidden = true; $('home').hidden = false;
@@ -309,6 +387,7 @@ function itemRow(s, it, extra) {
   inp.onchange = () => { it.title = inp.value; touch(s); save(); };
   row.append(inp);
   for (const b of extra.buttons || []) row.append(b);
+  row.append(moveMenu(s, it));
   const del = document.createElement('button'); del.className = 'small'; del.textContent = 'Remove';
   del.onclick = () => { if (!confirm('Remove this from the song?')) return; s.items = s.items.filter((x) => x !== it); touch(s); save(); renderSong(); };
   row.append(del);
@@ -316,11 +395,32 @@ function itemRow(s, it, extra) {
   if (extra.body) d.append(extra.body);
   return d;
 }
+function songMenu(first, exceptId) {
+  const m = document.createElement('select'); m.className = 'small';
+  m.add(new Option(first, ''));
+  for (const o of [...lib.songs].sort((a, b) => a.title.localeCompare(b.title))) if (o.id !== exceptId) m.add(new Option(o.title, o.id));
+  return m;
+}
+function moveMenu(s, it) {
+  const m = songMenu('Move to…', s.id);
+  m.add(new Option('A new song of its own', 'new'));
+  m.setAttribute('aria-label', 'Move to another song');
+  m.onchange = () => {
+    let to = m.value === 'new' ? null : song(m.value);
+    if (!m.value) return;
+    if (!to) { to = { id: uid(), title: cleanTitle(it.title || 'Untitled song'), notes: '', items: [], created: Date.now(), updated: Date.now() }; lib.songs.unshift(to); keepApart(s, to); }
+    s.items = s.items.filter((x) => x !== it); to.items.push(it); touch(s); touch(to); save(); renderSong();
+    $('moved').textContent = `Moved to “${to.title}”.`;
+  };
+  return m;
+}
 function btn(label, fn, cls = 'small') { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = fn; return b; }
 
 function renderSong() {
   const s = song(openId); if (!s) { closeSong(); return; }
   $('sTitle').value = s.title;
+  const mm = songMenu('Same song as…', s.id); $('merge').replaceWith(mm); mm.id = 'merge'; mm.className = 'small';
+  mm.hidden = lib.songs.length < 2; mm.onchange = () => mergeInto(s, song(mm.value));
   $('sNotes').value = s.notes || '';
   const tabs = $('sTabs'), vids = $('sVideos'), links = $('sLinks');
   tabs.innerHTML = vids.innerHTML = links.innerHTML = '';
@@ -360,6 +460,16 @@ $('sNotes').oninput = () => {
   clearTimeout(noteTimer); $('saved').textContent = 'Saving…';
   noteTimer = setTimeout(() => { const s = song(openId); if (!s) return; s.notes = $('sNotes').value; touch(s); $('saved').textContent = save() ? 'Saved automatically.' : 'Not saved.'; }, 400);
 };
+// Fold song s into song to: everything moves over, s's name is remembered so future pastes match.
+function mergeInto(s, to, stay) {
+  if (!to) return;
+  to.items.push(...s.items);
+  if (s.notes && s.notes.trim()) to.notes = (to.notes ? to.notes.trimEnd() + '\n\n' : '') + s.notes;
+  to.aliases = [...new Set([...(to.aliases || []), s.title, ...(s.aliases || [])])];
+  lib.songs = lib.songs.filter((x) => x !== s); touch(to); save();
+  if (stay) { say(`Grouped “${s.title}” into “${to.title}”. `, false, to.id); return; }
+  openSong(to.id); $('moved').textContent = `Merged “${s.title}” into this song.`;
+}
 $('delSong').onclick = () => {
   const s = song(openId); if (!confirm(`Delete “${s.title}” and everything in it?`)) return;
   lib.songs = lib.songs.filter((x) => x !== s); save(); closeSong();
