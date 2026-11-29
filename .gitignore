@@ -2,3 +2,4 @@ serve.log
 node_modules/
 *.wav
 .scratch/
+!test/fixtures/*.wav
