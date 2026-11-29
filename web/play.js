@@ -285,7 +285,7 @@ $('skip').onclick = () => {
   if (follower.done) { onFollow({ type: 'done' }); return; }
   redraw();
 };
-$('song').onchange = () => loadTab(SONGS[+$('song').value].tab);
+$('song').onchange = () => loadTab($('song').value === 'lib' ? fromLibrary.tab : SONGS[+$('song').value].tab);
 $('loadOwn').onclick = () => loadTab($('own').value);
 $('forget').onclick = (e) => {
   e.preventDefault();
@@ -302,4 +302,9 @@ $('save').onclick = (e) => {
   a.click();
 };
 
-loadTab(SONGS[0].tab);
+// Opened from My Songs with "Practise": load that tab instead of the first song.
+const fromLibrary = new URLSearchParams(location.search).get('from') === 'library' && (() => { try { return JSON.parse(localStorage.getItem('gb-practise')); } catch { return null; } })();
+if (fromLibrary && fromLibrary.tab) {
+  $('song').add(new Option(fromLibrary.title || 'From My Songs', 'lib'), 0); $('song').value = 'lib';
+  loadTab(fromLibrary.tab);
+} else loadTab(SONGS[0].tab);

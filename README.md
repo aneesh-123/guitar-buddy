@@ -14,6 +14,12 @@ song. ▶ Hear it plays the part. Runs are remembered per song in the browser. T
 automatically from how loud you play (about 15 dB below your usual notes, at least 6 dB above the room).
 Logic: `src/coach.js` (`summariseRun`, `findTroubleSpots`).
 
+## My Songs (song library)
+
+`web/library.html`: paste a YouTube link, a tab, or any song link and it becomes a card (title guessed from the
+video title, the tab's first line, or the link). Open a card for notes, tabs, videos and links. **Practise** on a
+tab opens it on the play-along page. Stored in the browser (`localStorage` key `gb-library`), with backup download/load.
+
 The pages below (Follow the song, video lesson, note check, proofs) are the older test bench.
 
 # Phase 1: can it hear you?

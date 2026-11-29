@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Songs · Guitar Buddy</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --cur:#1a5fd0; --curbg:#dce8ff; --panel:#f6f6f6; --card:#fff; --bad:#b3261e; --ok:#0a7d32; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --cur:#8ab4ff; --curbg:#1d3357; --panel:#1f1f1f; --card:#1b1b1b; --bad:#ff8a80; --ok:#5fd38a; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif; margin:0 auto; max-width:1000px; padding:16px; }
+  h1 { font-size:22px; margin:0; }
+  a { color:var(--cur); }
+  .muted { color:var(--muted); }
+  button { font:inherit; padding:7px 14px; margin:2px 6px 2px 0; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--cur); border-color:var(--cur); color:#fff; font-weight:700; }
+  button.small { padding:3px 10px; font-size:14px; }
+  button.link { background:none; border:0; padding:0; color:var(--muted); text-decoration:underline; font-size:14px; }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:12px; }
+  header .grow { flex:1; }
+  textarea, input[type=text], input[type=search] { width:100%; font:inherit; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  textarea.mono { font:13px/1.25 ui-monospace, Menlo, Consolas, monospace; }
+  #paste { min-height:56px; resize:vertical; }
+  #msg { min-height:22px; margin:4px 0 10px; font-size:15px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; cursor:pointer; text-align:left; padding:0; margin:0; display:flex; flex-direction:column; }
+  .card:hover, .card:focus-visible { border-color:var(--cur); outline:none; }
+  .card .thumb { aspect-ratio:16/9; background:var(--panel) center/cover no-repeat; display:flex; align-items:center; justify-content:center; font-size:34px; color:var(--muted); }
+  .card .body { padding:10px 12px; }
+  .card .t { font-weight:700; line-height:1.25; }
+  .card .c { font-size:13px; color:var(--muted); margin-top:4px; }
+  .empty { padding:30px 10px; text-align:center; color:var(--muted); border:2px dashed var(--line); border-radius:12px; }
+  /* expanded song */
+  #song[hidden] { display:none; }
+  .song-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .song-head input { font-size:22px; font-weight:700; flex:1; min-width:200px; border-color:transparent; padding:4px 8px; }
+  .song-head input:hover, .song-head input:focus { border-color:var(--line); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:12px 0; }
+  section h2 { font-size:16px; margin:0 0 8px; }
+  .item { border-top:1px solid var(--line); padding:10px 0; }
+  .item:first-of-type { border-top:0; padding-top:0; }
+  .item .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .item .row .grow { flex:1; min-width:120px; }
+  .item input.ititle { font-weight:600; border-color:transparent; padding:2px 6px; background:transparent; }
+  .item input.ititle:hover, .item input.ititle:focus { border-color:var(--line); background:var(--bg); }
+  .vid { position:relative; aspect-ratio:16/9; max-width:560px; background:#000 center/cover no-repeat; border-radius:8px; margin-top:6px; cursor:pointer; border:0; padding:0; width:100%; display:block; }
+  .vid::after { content:'▶'; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:46px; color:#fff; text-shadow:0 2px 10px #000; }
+  iframe.vid { cursor:auto; }
+  iframe.vid::after { content:none; }
+  pre.tab { font:14px/1.3 ui-monospace, Menlo, Consolas, monospace; overflow-x:auto; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:6px 0 0; max-height:340px; }
+  .addrow textarea { min-height:44px; }
+  footer { margin-top:24px; font-size:14px; }
+  footer a, footer button.link { color:var(--muted); }
+  @media (max-width:600px) { .grid { grid-template-columns:repeat(2, 1fr); gap:8px; } .song-head input { font-size:19px; } }
+</style>
+</head>
+<body>
+
+<div id="home">
+  <header>
+    <h1>My Songs</h1>
+    <span class="grow"></span>
+    <a href="play.html">Play-along page →</a>
+  </header>
+  <textarea id="paste" placeholder="Paste a YouTube link, a tab, or any song link here. It becomes a card. (Or just type a song name and press Enter.)"></textarea>
+  <div id="msg" class="muted"></div>
+  <input type="search" id="find" placeholder="Search your songs" hidden>
+  <div id="grid" class="grid" style="margin-top:10px"></div>
+</div>
+
+<div id="song" hidden>
+  <div class="song-head">
+    <button id="close">← All songs</button>
+    <input type="text" id="sTitle" aria-label="Song title">
+  </div>
+  <section>
+    <h2>My notes</h2>
+    <textarea id="sNotes" rows="4" placeholder="Anything you want to remember: capo, strumming pattern, the bit that trips you up…"></textarea>
+    <div class="muted" style="font-size:13px" id="saved">Saved automatically.</div>
+  </section>
+  <section><h2>Tabs</h2><div id="sTabs"></div></section>
+  <section><h2>Videos</h2><div id="sVideos"></div></section>
+  <section id="linksBox"><h2>Other links</h2><div id="sLinks"></div></section>
+  <section class="addrow">
+    <h2>Add to this song</h2>
+    <textarea id="addHere" placeholder="Paste another tab, video or link for this song"></textarea>
+  </section>
+  <button class="link" id="delSong">Delete this song</button>
+</div>
+
+<footer class="muted">
+  <p>Your songs are kept in this browser only.
+    <button class="link" id="export">Download a backup</button> ·
+    <button class="link" id="import">Load a backup</button>
+    <input type="file" id="importFile" accept="application/json,.json" hidden>
+  </p>
+</footer>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const KEY = 'gb-library';
+let lib = load();
+let openId = null;
+
+// ---------- storage ----------
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.songs)) return d; } catch { /* empty or blocked */ }
+  return { version: 1, songs: [] };
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(lib)); return true; }
+  catch { say('Could not save in this browser (private window?). Download a backup so nothing is lost.', true); return false; }
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const song = (id) => lib.songs.find((s) => s.id === id);
+function touch(s) { s.updated = Date.now(); }
+
+// ---------- understanding what was pasted ----------
+function youtubeId(url) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.replace(/^www\.|^m\./, '');
+    if (h === 'youtu.be') return u.pathname.slice(1).split('/')[0] || null;
+    if (h.endsWith('youtube.com') || h === 'youtube-nocookie.com') {
+      if (u.searchParams.get('v')) return u.searchParams.get('v');
+      const m = u.pathname.match(/^\/(?:shorts|embed|live|v)\/([\w-]{6,})/);
+      if (m) return m[1];
+    }
+  } catch { /* not a url */ }
+  return null;
+}
+function ytStart(url) {
+  try { const t = new URL(url).searchParams.get('t') || new URL(url).searchParams.get('start'); if (!t) return 0;
+    const m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; } catch { return 0; }
+}
+const isTabLine = (l) => /^\s*[A-Ga-g][#b]?\s*[|:]?[-0-9|hpbr\/\\~xX.()<> ]{6,}$/.test(l) && /-{3,}/.test(l);
+function looksLikeTab(text) { return text.split('\n').filter(isTabLine).length >= 4; }
+function looksLikeChords(text) {
+  const lines = text.split('\n').filter((l) => l.trim());
+  const chordy = lines.filter((l) => /^\s*(\[?[A-G][#b]?(m|maj|min|sus|dim|aug|add)?\d*(\/[A-G][#b]?)?\]?\s*)+$/.test(l));
+  return lines.length >= 2 && chordy.length >= 1;
+}
+function firstWords(text) {
+  for (const l of text.split('\n')) {
+    const t = l.trim();
+    if (!t || isTabLine(l) || /^[-=|\s]+$/.test(t)) continue;
+    return t.replace(/^(title|song)\s*[:\-]\s*/i, '').replace(/\s*\b(tab|tabs|chords)\b\s*$/i, '').slice(0, 80);
+  }
+  return '';
+}
+function cleanTitle(t) {
+  let s = t
+    .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')
+    .replace(/\b(easy|beginner|simple|full|complete|acoustic|electric|fingerstyle|official|accurate|how to play( on guitar)?|guitar|lesson|tutorial|tabs?|chords?|cover|w\/|with|riff|solo|intro|part \d+|for beginners)\b/gi, ' ')
+    .replace(/[|•]+.*$/, ' ')
+    .replace(/\s*[-–—:]\s*$/, '')
+    .replace(/\s{2,}/g, ' ').trim()
+    .replace(/^[-–—:\s]+|[-–—:\s]+$/g, '');
+  return s || t.trim();
+}
+function titleFromUrl(url) {
+  try {
+    const u = new URL(url);
+    const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    let slug = parts[parts.length - 1] || u.hostname;
+    slug = slug.replace(/\.(html?|php|aspx?)$/i, '').replace(/[-_]\d{3,}$/, '').replace(/[-_](chords|tabs?|guitar[-_]pro|bass|ukulele|official|tab)$/i, '').replace(/[-_]+/g, ' ');
+    const artist = parts.length >= 2 && /ultimate-guitar|songsterr|chordify|e-chords|azchords/.test(u.hostname) ? parts[parts.length - 2].replace(/[-_]+/g, ' ') : '';
+    const cap = (x) => x.replace(/\b\w/g, (c) => c.toUpperCase()).trim();
+    return cap(slug) + (artist && !/^(tab|tabs|song|songs|chords)$/i.test(artist) ? ' – ' + cap(artist) : '');
+  } catch { return url; }
+}
+async function oembedTitle(url) {
+  const tries = [
+    `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`,
+    `https://noembed.com/embed?url=${encodeURIComponent(url)}`,
+  ];
+  for (const t of tries) {
+    try {
+      const r = await fetch(t); if (!r.ok) continue;
+      const j = await r.json(); if (j && j.title) return { title: j.title, author: j.author_name || '' };
+    } catch { /* try next */ }
+  }
+  return null;
+}
+
+// Turn pasted text into one item (video, tab, link, or a plain note/name).
+async function readPaste(raw) {
+  const text = raw.replace(/\r/g, '').replace(/\s+$/, '');
+  const trimmed = text.trim();
+  const single = !/\s/.test(trimmed) || /^https?:\/\/\S+$/.test(trimmed);
+  if (/^https?:\/\//i.test(trimmed) && single) {
+    const id = youtubeId(trimmed);
+    if (id) {
+      const meta = await oembedTitle(trimmed);
+      const vt = meta ? meta.title : 'YouTube video';
+      return { item: { type: 'video', url: trimmed, ytId: id, start: ytStart(trimmed), title: vt, by: meta ? meta.author : '' }, guess: meta ? cleanTitle(vt) : 'New song' };
+    }
+    const g = titleFromUrl(trimmed);
+    return { item: { type: 'link', url: trimmed, title: g }, guess: cleanTitle(g) };
+  }
+  if (looksLikeTab(text) || looksLikeChords(text)) {
+    const name = firstWords(text);
+    return { item: { type: 'tab', text, title: name || (looksLikeTab(text) ? 'Tab' : 'Chords') }, guess: name || 'Untitled song' };
+  }
+  if (!trimmed.includes('\n') && trimmed.length <= 80) return { item: null, guess: trimmed };
+  return { item: { type: 'note', text: trimmed }, guess: firstWords(trimmed) || 'Untitled song' };
+}
+
+function addItem(s, item) {
+  if (!item) return;
+  if (item.type === 'note') { s.notes = (s.notes ? s.notes.trimEnd() + '\n\n' : '') + item.text; }
+  else s.items.push({ id: uid(), added: Date.now(), ...item });
+  touch(s);
+}
+
+// ---------- home: paste box + cards ----------
+let busy = false;
+async function handlePaste(raw, here) {
+  if (busy || !raw.trim()) return;
+  busy = true;
+  if (!here) say('Reading…');
+  try {
+    const { item, guess } = await readPaste(raw);
+    if (here) {
+      const s = song(openId); addItem(s, item);
+      if (!item) { s.notes = (s.notes ? s.notes.trimEnd() + '\n' : '') + guess; touch(s); }
+      save(); renderSong(); return;
+    }
+    const same = lib.songs.find((s) => s.title.trim().toLowerCase() === guess.trim().toLowerCase());
+    if (same) {
+      addItem(same, item); save(); render();
+      say(`Added to “${same.title}”. `, false, same.id);
+    } else {
+      const s = { id: uid(), title: guess, notes: '', items: [], created: Date.now(), updated: Date.now() };
+      addItem(s, item); lib.songs.unshift(s); save(); render();
+      say(`Made a card for “${s.title}”. Click it to rename or add notes. `, false, s.id);
+    }
+  } finally { busy = false; }
+}
+function say(text, bad, id) {
+  const m = $('msg'); m.textContent = text; m.style.color = bad ? 'var(--bad)' : '';
+  if (id) { const b = document.createElement('button'); b.className = 'link'; b.textContent = 'Open it'; b.onclick = () => openSong(id); m.append(b); }
+}
+
+$('paste').addEventListener('paste', (e) => {
+  const t = e.clipboardData.getData('text'); if (!t) return;
+  e.preventDefault(); $('paste').value = ''; handlePaste(t);
+});
+$('paste').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const t = $('paste').value; $('paste').value = ''; handlePaste(t); }
+});
+$('addHere').addEventListener('paste', (e) => {
+  const t = e.clipboardData.getData('text'); if (!t) return;
+  e.preventDefault(); handlePaste(t, true);
+});
+$('addHere').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); const t = $('addHere').value; $('addHere').value = ''; handlePaste(t, true); }
+});
+$('find').oninput = render;
+
+function thumbOf(s) {
+  const v = s.items.find((i) => i.type === 'video');
+  return v ? `https://i.ytimg.com/vi/${v.ytId}/mqdefault.jpg` : null;
+}
+function countLine(s) {
+  const n = (t) => s.items.filter((i) => i.type === t).length;
+  const bits = [];
+  const tabs = n('tab'), vids = n('video'), links = n('link');
+  if (tabs) bits.push(tabs + (tabs > 1 ? ' tabs' : ' tab'));
+  if (vids) bits.push(vids + (vids > 1 ? ' videos' : ' video'));
+  if (links) bits.push(links + (links > 1 ? ' links' : ' link'));
+  if (s.notes && s.notes.trim()) bits.push('notes');
+  return bits.join(' · ') || 'Nothing added yet';
+}
+function render() {
+  const q = $('find').value.trim().toLowerCase();
+  $('find').hidden = lib.songs.length < 6;
+  const list = lib.songs.filter((s) => !q || s.title.toLowerCase().includes(q) || (s.notes || '').toLowerCase().includes(q));
+  const g = $('grid'); g.innerHTML = '';
+  if (!lib.songs.length) { g.innerHTML = '<div class="empty" style="grid-column:1/-1">No songs yet. Find a song or lesson you like, copy its link (or the tab), and paste it in the box above.</div>'; return; }
+  for (const s of list) {
+    const b = document.createElement('button'); b.className = 'card';
+    const th = thumbOf(s);
+    b.innerHTML = `<div class="thumb"${th ? ` style="background-image:url('${th}')"` : ''}>${th ? '' : '🎸'}</div><div class="body"><div class="t"></div><div class="c"></div></div>`;
+    b.querySelector('.t').textContent = s.title;
+    b.querySelector('.c').textContent = countLine(s);
+    b.onclick = () => openSong(s.id);
+    g.append(b);
+  }
+}
+
+// ---------- one song, expanded ----------
+function openSong(id) {
+  openId = id; $('home').hidden = true; $('song').hidden = false;
+  history.replaceState(null, '', '#' + id);
+  renderSong(); window.scrollTo(0, 0);
+}
+function closeSong() {
+  openId = null; $('song').hidden = true; $('home').hidden = false;
+  history.replaceState(null, '', location.pathname + location.search);
+  say(''); render();
+}
+$('close').onclick = closeSong;
+
+function itemRow(s, it, extra) {
+  const d = document.createElement('div'); d.className = 'item';
+  const row = document.createElement('div'); row.className = 'row';
+  const inp = document.createElement('input'); inp.type = 'text'; inp.className = 'ititle grow'; inp.value = it.title || ''; inp.setAttribute('aria-label', 'Name');
+  inp.onchange = () => { it.title = inp.value; touch(s); save(); };
+  row.append(inp);
+  for (const b of extra.buttons || []) row.append(b);
+  const del = document.createElement('button'); del.className = 'small'; del.textContent = 'Remove';
+  del.onclick = () => { if (!confirm('Remove this from the song?')) return; s.items = s.items.filter((x) => x !== it); touch(s); save(); renderSong(); };
+  row.append(del);
+  d.append(row);
+  if (extra.body) d.append(extra.body);
+  return d;
+}
+function btn(label, fn, cls = 'small') { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = fn; return b; }
+
+function renderSong() {
+  const s = song(openId); if (!s) { closeSong(); return; }
+  $('sTitle').value = s.title;
+  $('sNotes').value = s.notes || '';
+  const tabs = $('sTabs'), vids = $('sVideos'), links = $('sLinks');
+  tabs.innerHTML = vids.innerHTML = links.innerHTML = '';
+  for (const it of s.items) {
+    if (it.type === 'tab') {
+      const pre = document.createElement('pre'); pre.className = 'tab'; pre.textContent = it.text;
+      const buttons = [];
+      if (looksLikeTab(it.text)) buttons.push(btn('▶ Practise', () => practise(s, it), 'small primary'));
+      buttons.push(btn('Copy', () => navigator.clipboard && navigator.clipboard.writeText(it.text)));
+      tabs.append(itemRow(s, it, { buttons, body: pre }));
+    } else if (it.type === 'video') {
+      const v = document.createElement('button'); v.className = 'vid'; v.setAttribute('aria-label', 'Play video');
+      v.style.backgroundImage = `url('https://i.ytimg.com/vi/${it.ytId}/hqdefault.jpg')`;
+      v.onclick = () => {
+        const f = document.createElement('iframe'); f.className = 'vid';
+        f.src = `https://www.youtube-nocookie.com/embed/${it.ytId}?autoplay=1&rel=0${it.start ? '&start=' + it.start : ''}`;
+        f.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'; f.allowFullscreen = true; f.title = it.title || 'Video';
+        v.replaceWith(f);
+      };
+      const open = document.createElement('a'); open.href = it.url; open.target = '_blank'; open.rel = 'noopener'; open.textContent = 'YouTube ↗'; open.style.fontSize = '14px';
+      const body = document.createElement('div'); body.append(v);
+      if (it.by) { const by = document.createElement('div'); by.className = 'muted'; by.style.fontSize = '13px'; by.textContent = it.by; body.prepend(by); }
+      vids.append(itemRow(s, it, { buttons: [open], body }));
+    } else if (it.type === 'link') {
+      const a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open ↗'; a.style.fontSize = '14px';
+      const u = document.createElement('div'); u.className = 'muted'; u.style.cssText = 'font-size:13px;overflow-wrap:anywhere'; u.textContent = it.url;
+      links.append(itemRow(s, it, { buttons: [a], body: u }));
+    }
+  }
+  if (!tabs.children.length) tabs.innerHTML = '<div class="muted">No tabs yet. Paste one below.</div>';
+  if (!vids.children.length) vids.innerHTML = '<div class="muted">No videos yet. Paste a YouTube link below.</div>';
+  $('linksBox').hidden = !links.children.length;
+}
+$('sTitle').onchange = () => { const s = song(openId); s.title = $('sTitle').value.trim() || 'Untitled song'; touch(s); save(); };
+let noteTimer = 0;
+$('sNotes').oninput = () => {
+  clearTimeout(noteTimer); $('saved').textContent = 'Saving…';
+  noteTimer = setTimeout(() => { const s = song(openId); if (!s) return; s.notes = $('sNotes').value; touch(s); $('saved').textContent = save() ? 'Saved automatically.' : 'Not saved.'; }, 400);
+};
+$('delSong').onclick = () => {
+  const s = song(openId); if (!confirm(`Delete “${s.title}” and everything in it?`)) return;
+  lib.songs = lib.songs.filter((x) => x !== s); save(); closeSong();
+};
+
+// Practise: hand the tab to the play-along page.
+function practise(s, it) {
+  try { localStorage.setItem('gb-practise', JSON.stringify({ title: s.title, tab: it.text, at: Date.now() })); }
+  catch { alert('Could not pass the tab over in this browser.'); return; }
+  location.href = 'play.html?from=library';
+}
+
+// ---------- backup ----------
+$('export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(lib, null, 2)], { type: 'application/json' }));
+  a.download = `guitar-buddy-songs-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+};
+$('import').onclick = () => $('importFile').click();
+$('importFile').onchange = async () => {
+  const f = $('importFile').files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!d || !Array.isArray(d.songs)) throw new Error('not a backup');
+    let added = 0;
+    for (const s of d.songs) { if (!s || !s.id || song(s.id)) continue; s.items = Array.isArray(s.items) ? s.items : []; lib.songs.push(s); added++; }
+    save(); if (openId) closeSong(); else render();
+    say(`Loaded the backup: ${added} song${added === 1 ? '' : 's'} added${added < d.songs.length ? ' (songs you already had were kept as they are)' : ''}.`);
+  } catch { say('That file is not a Guitar Buddy backup.', true); }
+  $('importFile').value = '';
+};
+
+window.addEventListener('storage', (e) => { if (e.key === KEY) { lib = load(); openId && song(openId) ? renderSong() : render(); } });
+
+render();
+const startId = location.hash.slice(1);
+if (startId && song(startId)) openSong(startId);
+</script>
+</body>
+</html>
