@@ -16,6 +16,7 @@ function wantEar(tabNotes) {
   loadEar().then(() => { ear = 'ready'; if (follower) follower.o.chordJudge = judgeShape; },
     (e) => { ear = 'failed'; console.warn('Basic Pitch unavailable:', e); });
 }
+let shapeMarks = null; // {index, marks:[{string, fret, ok}]} per-string result of the last shape tried
 let doubted = new Set(); // notes the second opinion flagged after they were accepted (shown orange)
 async function judgeShape(clip, sr, midis, spectral) {
   if (ear !== 'ready') return null; // not loaded yet: the spectrum check decides
@@ -76,7 +77,8 @@ function renderTab() {
 function drawBoard() {
   const n = playingIdx >= 0 ? notes[playingIdx] : follower && follower.current;
   const also = n && n.shape ? n.shape.slice(1).map((p) => ({ string: p.string, fret: p.fret, label: midiName(p.midi) })) : [];
-  drawFretboard($('board'), { target: n ? { string: n.string, fret: n.fret, label: n.shape ? midiName(n.shape[0].midi) : n.name, also } : null, played: playingIdx >= 0 ? null : played });
+  drawFretboard($('board'), { target: n ? { string: n.string, fret: n.fret, label: n.shape ? midiName(n.shape[0].midi) : n.name, also } : null, played: playingIdx >= 0 ? null : played,
+    marks: playingIdx < 0 && shapeMarks && n && shapeMarks.index === n.index ? shapeMarks.marks : [] });
 }
 
 function showNext() {
@@ -109,8 +111,23 @@ function loadTab(text) {
   redraw();
 }
 
+// "E2 ✓ · E4 ✗" for a shape, using the tab's strings as the answer key
+function perString(ev) {
+  if (!ev.strings || !ev.expected.shape) return '';
+  const byMidi = new Map(ev.strings.map((q) => [q.midi, q.present]));
+  const marks = ev.expected.shape.map((p) => ({ string: p.string, fret: p.fret, ok: !!byMidi.get(p.midi) }));
+  shapeMarks = { index: ev.expected.index, marks };
+  return marks.map((m, i) => `<span class="${m.ok ? 'okc' : 'badc'}">${midiName(ev.expected.shape[i].midi)} ${m.ok ? '✓' : '✗'}</span>`).join(' · ');
+}
+
 function onFollow(ev) {
-  if (ev.type === 'hit') {
+  if (ev.type !== 'partial') shapeMarks = null;
+  if (ev.type === 'hit' && ev.strings) {
+    played = null;
+    $('heard').innerHTML = perString(ev);
+    shapeMarks = null; // the board has moved on to the next note
+    noteLevel(ev.time);
+  } else if (ev.type === 'hit') {
     played = { string: ev.expected.string, fret: ev.expected.fret, label: ev.expected.name, state: 'ok', at: performance.now() };
     $('heard').innerHTML = `<span class="okc">✓ ${ev.expected.name}</span>`;
     noteLevel(ev.time);
@@ -123,14 +140,15 @@ function onFollow(ev) {
       ? `<span class="badc">That sounded ${Math.round(Math.abs(off) * 100)} cents ${off < 0 ? 'flat' : 'sharp'} of ${ev.expected.name}.</span> If you're on the right fret, your ${STRING_NAMES[ev.expected.string]} string may need tuning.`
       : `<span class="badc">That was ${ev.heardName}; this note is ${ev.expected.name}.</span> ` + (pos ? describeMiss(pos, ev.expected) : '');
   } else if (ev.type === 'partial') {
-    const strings = ev.expected.at.length;
-    $('heard').innerHTML = `<span class="badc">Heard ${ev.heard.join(' + ')}, but not ${ev.missing.join(' + ')}.</span> ` +
-      `This one is ${strings} strings at once; strike them together.`;
+    const n = ev.expected.shape ? ev.expected.shape.length : ev.expected.at.length;
+    played = null;
+    $('heard').innerHTML = `${perString(ev)} <span class="muted">· This one is ${n} strings at once; the ✗ ${ev.missing.length > 1 ? "ones didn't" : "one didn't"} ring. Play it again.</span>`;
   } else if (ev.type === 'doubt') {
     // accepted at once, but the closer listen thinks a string didn't ring: flag it, don't stop
     doubted.add(ev.expected.index);
-    $('heard').innerHTML = `<span class="warnc">On that two-string note, ${ev.missing.join(' + ')} may not have rung.</span> ` +
+    $('heard').innerHTML = `${perString(ev)} <span class="warnc">· A closer listen says the ✗ may not have rung.</span> ` +
       'It still counted, and it is marked orange in the tab.';
+    shapeMarks = null;
   } else if (ev.type === 'missed') {
     $('heard').innerHTML = `<span class="badc">Looks like you moved on past ${ev.expected.name}.</span>`;
   } else if (ev.type === 'done') {

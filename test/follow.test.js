@@ -181,6 +181,28 @@ test('a clear shape moves on at once; the second opinion can still flag it after
   }
 });
 
+test('full chords always get the second opinion, and every event says which strings rang', async () => {
+  const { pluck, mixInto, noise } = await import('./synth.js');
+  const { midiToFreq } = await import('../src/notes.js');
+  const sr = 48000, audio = new Float32Array(sr * 2);
+  const C = [48, 52, 55, 60, 64]; // C chord, x32010
+  C.forEach((m, i) => mixInto(audio, pluck(midiToFreq(m), { dur: 1.2, amp: 0.12, seed: m }), sr * 0.5 + i * 400));
+  mixInto(audio, noise(audio.length, 0.0005, 3), 0);
+  const shape = [[5, 3], [4, 2], [3, 0], [2, 1], [1, 0]].map(([string, fret], i) => ({ string, fret, midi: C[i] }));
+  const exp = [{ index: 0, string: 5, fret: 3, midi: 48, name: 'C3', technique: 'pick', chord: C, shape, at: [] }];
+  const evs = [];
+  let asked = 0;
+  const f = new TabFollower({ sampleRate: sr, expected: exp, onEvent: (e) => evs.push(e),
+    chordJudge: async (clip, rate, midis) => { asked++; return midis.map((m) => ({ midi: m, present: m !== 64 })); } });
+  for (let i = 0; i < audio.length; i += 128) { f.process(audio.subarray(i, i + 128)); if (i % 4096 === 0) await tick(); }
+  await tick();
+  assert.equal(asked, 1);
+  const p = evs.find((e) => e.type === 'partial');
+  assert.ok(p, 'the missing high e is reported');
+  assert.deepEqual(p.strings.map((q) => q.present), [true, true, true, true, false]);
+  assert.equal(f.index, 0, 'waits for the chord to be played again');
+});
+
 test('Blinding Lights excerpt (two-string shapes, pull-offs) can be followed start to finish', async () => {
   const { SONGS } = await import('../web/songs.js');
   const { parseTab } = await import('../src/tab.js');

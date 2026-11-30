@@ -1,6 +1,13 @@
 // Guided recording for tuning the recogniser on a real guitar. Each pluck is counted
-// with the detector's onset, and its time is stored with what was asked for, inside the
-// WAV (an extra chunk that audio players ignore). Nothing is sent anywhere by the page.
+// with the detector's onset (and only if it really is the asked-for note), and its time is
+// stored with what was asked for, inside the WAV (an extra chunk that audio players ignore,
+// read with decodeWav(...).labels). Nothing is sent anywhere by the page.
+//
+// Label format (reusable as training clips: cut [t - 0.4 s, t + 0.8 s] around each mark):
+//   { kind: 'guitar-buddy-tuning', layout: 2, version, sampleRate, steps: [{id, part, say, n, seconds, test}],
+//     marks: [{ step, t, midis, shape: [{string, fret, midi}], test }] }   (seconds steps: {step, t, until})
+//   midis = what was actually played; test = the full shape being checked (an 'only-…' step
+//   plays one string of it), so the label for a clip is "these strings of `test` rang".
 import { NoteDetector, midiToName, midiToFreq } from '../src/index.js';
 import { Yin } from '../src/yin.js';
 import { encodeWav } from '../src/wav.js';

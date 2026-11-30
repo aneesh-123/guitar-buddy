@@ -32,7 +32,7 @@ export function describeMiss(played, target) {
  * @param {SVGElement} svg
  * @param {{target?:{string,fret,label?}, played?:{string,fret,label?,state:'ok'|'bad'|'live'}}} s
  */
-export function drawFretboard(svg, { target = null, played = null } = {}) {
+export function drawFretboard(svg, { target = null, played = null, marks = [] } = {}) {
   const maxFret = Math.max(15, target?.fret ?? 0, played?.fret ?? 0);
   const W = 900, H = 190, left = 46, right = 12, top = 34, bottom = 26;
   const fw = (W - left - right) / maxFret, sh = (H - top - bottom) / 5;
@@ -64,6 +64,11 @@ export function drawFretboard(svg, { target = null, played = null } = {}) {
   if (target) {
     el('circle', { cx: x(target.fret), cy: y(target.string), r: 12, class: 'target' });
     if (target.label) el('text', { x: x(target.fret), y: y(target.string) - 16, class: 'tlabel' }, target.label);
+  }
+  // per-string result for a shape: ✓ rang, ✗ didn't
+  for (const m of marks) {
+    el('circle', { cx: x(m.fret), cy: y(m.string), r: 9, class: 'played ' + (m.ok ? 'ok' : 'bad') });
+    el('text', { x: x(m.fret), y: y(m.string) + 4.5, class: 'mark' }, m.ok ? '✓' : '✗');
   }
   if (played) {
     el('circle', { cx: x(played.fret), cy: y(played.string), r: 8, class: 'played ' + played.state });

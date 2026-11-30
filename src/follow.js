@@ -241,7 +241,8 @@ export class TabFollower {
   _judgeChord(p, x, exp, out) {
     const pre = this.det.samplesAt(p.t - 0.003 - this.F / this.sr, this.F);
     const spectral = chordPresence(pre, x, this.sr, exp.chord);
-    const sure = spectral.every((r) => Math.abs(r.score - r.min) >= this.o.chordSureDb);
+    // the spectrum check was only tuned on two strings: a fuller chord always gets the second opinion
+    const sure = exp.chord.length === 2 && spectral.every((r) => Math.abs(r.score - r.min) >= this.o.chordSureDb);
     if (!this.o.chordJudge || sure) {
       const hit = spectral.every((r) => r.present);
       if (hit && this.o.chordJudge) (this.confirms ||= []).push({ t: p.t, index: this.index, exp, epoch: this.epoch, asked: false });
@@ -289,7 +290,8 @@ export class TabFollower {
     const st = this.stats.find((s) => s.index === c.exp.index);
     if (st) st.partials++;
     this._emit({ type: 'doubt', index: c.index, expected: c.exp, time: c.t,
-      heard: r.filter((q) => q.present).map((q) => midiToName(q.midi)), missing: r.filter((q) => !q.present).map((q) => midiToName(q.midi)) }, []);
+      heard: r.filter((q) => q.present).map((q) => midiToName(q.midi)), missing: r.filter((q) => !q.present).map((q) => midiToName(q.midi)),
+      strings: r.map((q) => ({ midi: q.midi, present: !!q.present })) }, []);
   }
 
   _settleChord(res, token, out = []) {
@@ -302,7 +304,9 @@ export class TabFollower {
 
   _chordVerdict(p, res, out) {
     const exp = this.current;
-    if (res.every((r) => r.present)) return this._hit(p.t, { kind: 'hit' }, this.det.time, out);
+    // the tab is the answer key: report every expected string, rung or not
+    const strings = res.map((r) => ({ midi: r.midi, present: !!r.present }));
+    if (res.every((r) => r.present)) return this._hit(p.t, { kind: 'hit', strings }, this.det.time, out);
     // one look only: a second chance mostly lets a lone string through
     const got = res.filter((r) => r.present).map((r) => r.midi);
     if (got.length) {
@@ -311,7 +315,7 @@ export class TabFollower {
       st.tries++; st.partials++;
       this.lastHitT = p.t; // this pluck is dealt with; don't also call it a wrong note
       this._emit({ type: 'partial', index: this.index, expected: exp, time: p.t,
-        heard: got.map(midiToName), missing: res.filter((r) => !r.present).map((r) => midiToName(r.midi)) }, out);
+        heard: got.map(midiToName), missing: res.filter((r) => !r.present).map((r) => midiToName(r.midi)), strings }, out);
     } else this.missedOnsets.push(p.t);
   }
 
@@ -368,7 +372,8 @@ export class TabFollower {
     this.legatoHold = 0;
     this.pending = [];
     this._emit({ type: 'hit', index, expected: exp, time: t, tries: st.tries,
-      latencyMs: Math.round((now - t) * 1000), centsOff: v.freq ? Math.round((freqToMidiFloat(v.freq) - exp.midi) * 100) : null }, out);
+      latencyMs: Math.round((now - t) * 1000), centsOff: v.freq ? Math.round((freqToMidiFloat(v.freq) - exp.midi) * 100) : null,
+      ...(v.strings ? { strings: v.strings } : {}) }, out);
     if (this.done) this._emit({ type: 'done', stats: this.stats }, out);
   }
 
