@@ -8,32 +8,58 @@ import { drawFretboard } from './fretboard.js';
 
 const $ = (id) => document.getElementById(id);
 const P = (string, fret) => ({ string, fret, midi: [0, 64, 59, 55, 50, 45, 40][string] + fret });
-const STEPS = [
-  { id: 'both-E', say: 'Low E and high e together', how: 'Both open, struck at the same time.', at: [P(6, 0), P(1, 0)], n: 5 },
-  { id: 'only-lowE', say: 'Only the low E', how: '6th string, open. Just that one string.', at: [P(6, 0)], n: 5 },
-  { id: 'only-highE', say: 'Only the high e', how: '1st string, open. Just that one string.', at: [P(1, 0)], n: 5 },
-  { id: 'both-B', say: 'A string fret 2 + high e, together', how: 'Both at the same time.', at: [P(5, 2), P(1, 0)], n: 4 },
-  { id: 'only-B2', say: 'Only A string, fret 2', how: 'Just that one string.', at: [P(5, 2)], n: 3 },
-  { id: 'both-DA', say: 'Open D + high e fret 5, together', how: 'Both at the same time.', at: [P(4, 0), P(1, 5)], n: 4 },
-  { id: 'only-D', say: 'Only the open D', how: '4th string, open.', at: [P(4, 0)], n: 3 },
-  { id: 'only-A4', say: 'Only high e, fret 5', how: '1st string.', at: [P(1, 5)], n: 3 },
-  { id: 'single-D4', say: 'B string, fret 3', how: 'Single notes from here on.', at: [P(2, 3)], n: 3 },
-  { id: 'single-Fs4', say: 'High e, fret 2', how: '', at: [P(1, 2)], n: 3 },
-  { id: 'single-B3', say: 'B string, open', how: '', at: [P(2, 0)], n: 3 },
-  { id: 'single-A2', say: 'A string, open', how: '', at: [P(5, 0)], n: 3 },
-  { id: 'single-G2', say: 'Low E, fret 3', how: '', at: [P(6, 3)], n: 3 },
-  { id: 'single-Fs2', say: 'Low E, fret 2', how: '', at: [P(6, 2)], n: 3 },
+const NAME = ['', 'high e', 'B', 'G', 'D', 'A', 'low E'];
+const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th'];
+const steps = [];
+const part = (title, list) => list.forEach((x) => steps.push({ part: title, ...x }));
+// 1. every open string
+part('Open strings', [6, 5, 4, 3, 2, 1].map((st) => ({ id: `open-${st}`, say: `${NAME[st]} string, open`, how: `${ORD[st]} string. Just that one.`, at: [P(st, 0)], n: 3 })));
+// 2. up the neck on every string
+part('Up the neck', [6, 5, 4, 3, 2, 1].flatMap((st) => [5, 12].map((f) => ({ id: `fret-${st}-${f}`, say: `${NAME[st]} string, fret ${f}`, how: '', at: [P(st, f)], n: 2 }))));
+// 3. two-string shapes (the ones in the songs, plus a power chord): both, then each string alone.
+//    `test` = the shape being checked, so the one-string takes show what a lone string looks like.
+const SHAPES = [
+  { id: 'E', at: [P(6, 0), P(1, 0)], name: 'Low E + high e, both open' },
+  { id: 'B', at: [P(5, 2), P(1, 0)], name: 'A string fret 2 + high e open' },
+  { id: 'DA', at: [P(4, 0), P(1, 5)], name: 'Open D + high e fret 5' },
+  { id: 'E5', at: [P(6, 0), P(5, 2)], name: 'Power chord: low E open + A string fret 2' },
+];
+const where = (p) => `${NAME[p.string]} string${p.fret ? `, fret ${p.fret}` : ', open'}`;
+part('Two strings at once', SHAPES.flatMap((sh) => [
+  { id: `both-${sh.id}`, say: sh.name, how: 'Both strings, struck together.', at: sh.at, test: sh.at.map((p) => p.midi), n: 4 },
+  ...sh.at.map((p, i) => ({ id: `only-${sh.id}-${i}`, say: `Only the ${where(p)}`, how: 'Just that one string, as if you missed the other.', at: [p], test: sh.at.map((q) => q.midi), n: 3 })),
+]));
+// 4. strummed chords
+const CHORDS = [
+  ['Em', [P(6, 0), P(5, 2), P(4, 2), P(3, 0), P(2, 0), P(1, 0)]],
+  ['G', [P(6, 3), P(5, 2), P(4, 0), P(3, 0), P(2, 0), P(1, 3)]],
+  ['C', [P(5, 3), P(4, 2), P(3, 0), P(2, 1), P(1, 0)]],
+  ['D', [P(4, 0), P(3, 2), P(2, 3), P(1, 2)]],
+  ['Am', [P(5, 0), P(4, 2), P(3, 2), P(2, 1), P(1, 0)]],
+];
+part('Chords', CHORDS.map(([name, at]) => ({ id: `chord-${name}`, say: `${name} chord, one strum`, how: 'Strum down once and let it ring. Only the strings shown.', at, test: at.map((p) => p.midi), n: 3 })));
+// 5. the harder cases
+part('Techniques', [
   { id: 'soft', say: 'High e fret 2, very softly', how: 'Barely pluck it, as quietly as you might in a song.', at: [P(1, 2)], n: 3 },
   { id: 'pulloff', say: 'High e: fret 5, pull off to fret 2', how: 'Pick fret 5, then pull off. Counts each pick.', at: [P(1, 5), P(1, 2)], n: 3 },
+  { id: 'hammer', say: 'B string: open, hammer on to fret 2', how: 'Pick the open B, then hammer on fret 2. Counts each pick.', at: [P(2, 0), P(2, 2)], n: 3 },
+  { id: 'slide', say: 'G string: fret 2, slide up to fret 4', how: 'Pick fret 2, then slide. Counts each pick.', at: [P(3, 2), P(3, 4)], n: 3 },
+]);
+// 6. sounds that are not guitar
+part('Not guitar', [
+  { id: 'quiet', say: "Don't play: stay quiet for 5 seconds", how: 'Rest a hand on the strings. This teaches it what your room sounds like.', at: [], seconds: 5 },
   { id: 'talk', say: "Don't play: just talk for 10 seconds", how: 'Say anything. This teaches it what a voice sounds like.', at: [], seconds: 10 },
-];
+]);
+const STEPS = steps;
+const PARTS = [...new Set(STEPS.map((s) => s.part))];
+
 
 let ctx = null, det = null, chunks = [], total = 0, sr = 48000;
 let k = -1, count = 0, lastOnset = -9, stepStart = 0, marks = [], finished = false;
 
 function show() {
   const s = STEPS[k];
-  $('step').textContent = `Step ${k + 1} of ${STEPS.length}`;
+  $('step').textContent = `Part ${PARTS.indexOf(s.part) + 1} of ${PARTS.length}: ${s.part} · step ${k + 1} of ${STEPS.length}`;
   $('say').textContent = s.say;
   $('how').textContent = s.how;
   $('dots').innerHTML = s.seconds ? '' : Array.from({ length: s.n }, (_, i) => `<b class="${i < count ? 'full' : ''}"></b>`).join('');
@@ -61,14 +87,25 @@ function next() {
 const CHECK_AFTER = 0.2, F = 4096;
 let yin = null;
 function realTake(t, s) {
-  const midi = s.id === 'pulloff' ? s.at[0].midi : Math.min(...s.at.map((p) => p.midi));
+  // legato steps: check the picked note; shapes and chords: the lowest string
+  const midi = ['pulloff', 'hammer', 'slide'].includes(s.id) ? s.at[0].midi : Math.min(...s.at.map((p) => p.midi));
   const pre = det.samplesAt(t - 0.01 - F / sr, F), post = det.samplesAt(t + CHECK_AFTER, F);
   if (!pre || !post) return { ok: false, midi };
   const db = (x) => 10 * Math.log10(x.reduce((a, v) => a + v * v, 0) / x.length + 1e-12);
   if (db(post) - db(pre) < 8) return { ok: false, midi, why: 'quiet' };
   yin = yin || new Yin({ sampleRate: sr, frameSize: F, minFreq: 70, maxFreq: 1500 });
-  const near = yin.detectNear(post, midiToFreq(midi), 60);
-  return { ok: near.aperiodicity < 0.35 && !near.noDip, midi, why: 'pitch' };
+  const f = midiToFreq(midi);
+  const near = yin.detectNear(post, f, 60);
+  // a strummed chord is less clean than one string: be looser on its bass note
+  if (!(near.aperiodicity < (s.at.length > 2 ? 0.5 : 0.35) && !near.noDip)) return { ok: false, midi, why: 'pitch' };
+  // A higher note also repeats every 2, 3 or 4 of its own periods, so it can pass for a lower
+  // one (open high e passed for the A string). If an octave/fifth above fits as well, it was that.
+  if (s.at.length === 1) for (const h of [2, 3, 4]) {
+    if (f * h > 1500) break;
+    const up = yin.detectNear(post, f * h, 60);
+    if (!up.noDip && up.aperiodicity < near.aperiodicity + 0.03) return { ok: false, midi, why: 'pitch' };
+  }
+  return { ok: true, midi };
 }
 
 function onDet(ev) {
@@ -88,7 +125,7 @@ function onDet(ev) {
       return;
     }
     $('how').textContent = s.how;
-    marks.push({ step: s.id, t, midis: s.at.map((p) => p.midi), shape: s.at });
+    marks.push({ step: s.id, t, midis: s.at.map((p) => p.midi), shape: s.at, test: s.test || null });
     count++;
     show();
     if (count >= s.n) setTimeout(() => { if (STEPS[k] === s) next(); }, 1200);
@@ -115,7 +152,7 @@ function finish() {
   const audio = new Float32Array(total);
   let o = 0;
   for (const c of chunks) { audio.set(c, o); o += c.length; }
-  const labels = { kind: 'guitar-buddy-tuning', version: document.querySelector('meta[name=version]')?.content || null, sampleRate: sr, steps: STEPS.map(({ id, say, n, seconds }) => ({ id, say, n, seconds })), marks };
+  const labels = { kind: 'guitar-buddy-tuning', layout: 2, version: document.querySelector('meta[name=version]')?.content || null, sampleRate: sr, steps: STEPS.map(({ id, part, say, n, seconds, test }) => ({ id, part, say, n, seconds, test })), marks };
   const url = URL.createObjectURL(new Blob([encodeWav(audio, sr, labels)], { type: 'audio/wav' }));
   const name = `guitar-buddy-tuning-${new Date().toISOString().slice(0, 10)}.wav`;
   const a = document.createElement('a');

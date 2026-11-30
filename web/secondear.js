@@ -14,7 +14,7 @@ const LOWEST_MIDI = 21;        // frame columns are the 88 piano keys from A0
 
 export const EAR_DEFAULTS = {
   beforeSec: 0.25,   // audio given to the model before the pluck...
-  afterSec: 0.6,     // ...and after it
+  afterSec: 0.4,     // ...and after it
   fromSec: 0.03,     // a note counts if it is active between these times after the pluck
   toSec: 0.35,
   minActive: 0.4,    // model's "this note is sounding" level (0 to 1) needed. On Aneesh's guitar a

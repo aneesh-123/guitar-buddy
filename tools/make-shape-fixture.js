@@ -12,10 +12,11 @@ const BEFORE = 0.4, AFTER = 0.8;
 const takes = [], parts = [];
 let at = 0;
 for (const m of labels.marks) {
-  if (!SHAPES[m.step] || !times.some((t) => Math.abs(t - m.t) < 0.01)) continue;
+  const shape = m.test || SHAPES[m.step];
+  if (!shape || !times.some((t) => Math.abs(t - m.t) < 0.01)) continue;
   const s = Math.round((m.t - BEFORE) * sr), n = Math.round((BEFORE + AFTER) * sr);
   parts.push(samples.subarray(s, s + n));
-  takes.push({ step: m.step, t: +(at / sr + BEFORE).toFixed(5), shape: SHAPES[m.step], played: m.midis, both: m.step.startsWith('both') });
+  takes.push({ step: m.step, t: +(at / sr + BEFORE).toFixed(5), shape, played: m.midis, both: /^(both|chord)/.test(m.step) });
   at += n;
 }
 const out = new Float32Array(at);

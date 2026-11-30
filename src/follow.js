@@ -28,15 +28,19 @@ export const FOLLOW_DEFAULTS = {
   neighbourMargin: 0.1,  // expected must beat 1-2 frets off by this much...
   neighbourMarginRel: 0.4, // ...or by this fraction of its own aperiodicity, if larger
   octaveUpMargin: 0.08,  // if an octave up is about as periodic, they played the octave up
+  octaveDownMargin: 0.1, // if an octave down is this much more periodic, they played the octave down
   rangeCents: 45,        // search ±this around each candidate period (absorbs mild detune)
   retryAfterSec: 0.06,   // if the first look is unclear, look once more a bit later
   chordLookSec: 0.2,     // two-string shapes: judge once, this long after the pluck (the pick's
                          // noise and the other strings' brief sympathetic ring have died down)
   // Optional second opinion on shapes: async (clip, sampleRate, midis, spectral) => [{midi, present}] or null.
-  // While it thinks, following pauses (plucks meanwhile are kept and judged after).
+  // If the spectrum check is clear either way it decides at once, and the second opinion
+  // checks a hit in the background ('doubt' event if it disagrees). Only a borderline
+  // shape waits for it; plucks meanwhile are kept and judged right after.
   chordJudge: null,
+  chordSureDb: 3,        // spectrum scores this far from their threshold count as clear
   earBeforeSec: 0.25,    // the clip it gets starts this long before the pluck...
-  earAfterSec: 0.6,      // ...and ends this long after
+  earAfterSec: 0.4,      // ...and ends this long after (Basic Pitch scored the same as with 0.6)
   earTimeoutSec: 2,      // no answer by then: go with the spectrum check
   legatoPollSec: 0.03,   // for hammer-ons/pull-offs (no onset), check this often
   legatoMinHold: 3,      // ...and need this many good checks in a row
@@ -82,14 +86,14 @@ export class TabFollower {
     this.lastHitT = -1;
     this.recentPlucks = [];
     this.missedOnsets = [];
+    this.confirms = [];
+    this.epoch = 0;
     this._softReset();
   }
 
   _queueOnset(t) {
     // a new pluck replaces anything still waiting to be judged
-    const look = this.current && this.current.chord
-      ? (this.o.chordJudge ? Math.max(this.o.chordLookSec, this.o.earAfterSec) : this.o.chordLookSec)
-      : this.o.skipAttackSec;
+    const look = this.current && this.current.chord ? this.o.chordLookSec : this.o.skipAttackSec;
     const chord = !!(this.current && this.current.chord);
     this.pending = [{ t, evalAt: t + look + this.F / this.sr, attempt: 0, chord, later: [] }];
   }
@@ -118,6 +122,7 @@ export class TabFollower {
       }
     }
     const now = this.det.time;
+    this._askEar();
     if (this.hold) {
       if (now - this.hold.since < this.o.earTimeoutSec) return out;
       this._settleChord(this.hold.spectral, this.hold.token, out); // second opinion too slow
@@ -156,6 +161,8 @@ export class TabFollower {
     this.index = index;
     this.pending = [];
     this.hold = null;
+    this.confirms = [];
+    this.epoch = (this.epoch || 0) + 1;
     this.recentPlucks = [];
     this.missedOnsets = [];
     this.legatoHold = 0;
@@ -234,14 +241,55 @@ export class TabFollower {
   _judgeChord(p, x, exp, out) {
     const pre = this.det.samplesAt(p.t - 0.003 - this.F / this.sr, this.F);
     const spectral = chordPresence(pre, x, this.sr, exp.chord);
-    const clip = this.o.chordJudge && this.det.samplesAt(p.t - this.o.earBeforeSec, Math.round((this.o.earBeforeSec + this.o.earAfterSec) * this.sr));
-    if (!clip) { this._chordVerdict(p, spectral, out); for (const t of p.later || []) this._queueOnset(t); return; }
-    const token = {};
-    this.hold = { p, spectral, token, since: this.det.time, later: [...(p.later || [])] };
-    Promise.resolve()
-      .then(() => this.o.chordJudge(clip, this.sr, exp.chord, spectral))
-      .then((r) => this._settleChord(Array.isArray(r) && r.length === exp.chord.length ? r : spectral, token),
-        () => this._settleChord(spectral, token));
+    const sure = spectral.every((r) => Math.abs(r.score - r.min) >= this.o.chordSureDb);
+    if (!this.o.chordJudge || sure) {
+      const hit = spectral.every((r) => r.present);
+      if (hit && this.o.chordJudge) (this.confirms ||= []).push({ t: p.t, index: this.index, exp, epoch: this.epoch, asked: false });
+      this._chordVerdict(p, spectral, out);
+      for (const t of p.later || []) this._queueOnset(t);
+      return;
+    }
+    // borderline: wait for the second opinion (asked once there is enough audio after the pluck)
+    this.hold = { p, exp, spectral, token: {}, since: this.det.time, later: [...(p.later || [])], asked: false };
+    this._askEar();
+  }
+
+  _clip(t) {
+    return this.det.samplesAt(t - this.o.earBeforeSec, Math.round((this.o.earBeforeSec + this.o.earAfterSec) * this.sr));
+  }
+
+  _askEar() {
+    const judge = this.o.chordJudge;
+    const h = this.hold;
+    if (h && !h.asked) {
+      const clip = judge && this._clip(h.p.t);
+      if (!judge) { this._settleChord(h.spectral, h.token); }
+      else if (clip) {
+        h.asked = true;
+        Promise.resolve()
+          .then(() => judge(clip, this.sr, h.exp.chord, h.spectral))
+          .then((r) => this._settleChord(Array.isArray(r) && r.length === h.exp.chord.length ? r : h.spectral, h.token),
+            () => this._settleChord(h.spectral, h.token));
+      }
+    }
+    for (const c of this.confirms || []) {
+      if (c.asked) continue;
+      const clip = judge && this._clip(c.t);
+      if (!judge) { c.asked = true; continue; }
+      if (!clip) continue;
+      c.asked = true;
+      Promise.resolve().then(() => judge(clip, this.sr, c.exp.chord, null)).then((r) => this._confirmed(c, r), () => {});
+    }
+    if (this.confirms) this.confirms = this.confirms.filter((c) => !c.asked);
+  }
+
+  /** Background check of a shape already accepted: if it disagrees, say so (and count it). */
+  _confirmed(c, r) {
+    if (c.epoch !== this.epoch || !Array.isArray(r) || r.length !== c.exp.chord.length || r.every((q) => q.present)) return;
+    const st = this.stats.find((s) => s.index === c.exp.index);
+    if (st) st.partials++;
+    this._emit({ type: 'doubt', index: c.index, expected: c.exp, time: c.t,
+      heard: r.filter((q) => q.present).map((q) => midiToName(q.midi)), missing: r.filter((q) => !q.present).map((q) => midiToName(q.midi)) }, []);
   }
 
   _settleChord(res, token, out = []) {
@@ -346,9 +394,16 @@ export class TabFollower {
     const m = best.m;
     // (no dip at all near a neighbour's period = clearly not that neighbour)
     const neighbours = [-2, -1, 1, 2].map((d) => { const r = this._period(m + d, off); return r.noDip ? 1 : r.aperiodicity; });
-    const up = this._period(m + 12, off).aperiodicity;
     const o = this.o;
-    const octaveUp = up < 0.3 && up < best.ap + o.octaveUpMargin;
+    // A higher note repeats every 2, 3 or 4 of its periods, so it also fits a note an octave,
+    // an octave + fifth, or two octaves below. If one of those fits about as well, it was that.
+    // (On Aneesh's guitar, open B passed for low E and D4 for G2 this way.)
+    const ap = (mm) => { const r = this._period(mm, off); return r.noDip ? 1 : r.aperiodicity; };
+    const octaveUp = [12, 19, 24].some((d) => m + d <= 88 && (() => { const u = ap(m + d); return u < 0.3 && u < best.ap + o.octaveUpMargin; })());
+    // A lower note with a strong 2nd harmonic can pass for an octave up: if an octave down
+    // fits clearly better, it was that.
+    const down = m - 12 >= 38 ? ap(m - 12) : 1;
+    if (down < best.ap - o.octaveDownMargin) return { kind: 'unclear' };
     const margin = Math.max(o.neighbourMargin, o.neighbourMarginRel * best.ap);
     if (best.ap <= o.hitMaxAp && !octaveUp && best.ap + margin <= Math.min(...neighbours)) {
       return { kind: 'hit', freq: best.freq, ap: best.ap };

@@ -18,12 +18,12 @@ const SHAPES = { 'both-E': [40, 64], 'only-lowE': [40, 64], 'only-highE': [40, 6
 const rows = [];
 for (const m of labels.marks) {
   if (m.until) continue;
-  const shape = SHAPES[m.step];
+  const shape = m.test || SHAPES[m.step]; // newer recordings label the shape being tested
   if (shape) {
-    const pre = win(m.t - 0.003 - F / sr), post = win(m.t + 0.012);
+    const pre = win(m.t - 0.003 - F / sr), post = win(m.t + 0.2); // as the follower does (FOLLOW_DEFAULTS.chordLookSec)
     if (!post) continue;
     const res = chordPresence(pre, post, sr, shape);
-    const want = m.step.startsWith('both') ? 'pass' : 'fail';
+    const want = /^(both|chord)/.test(m.step) ? 'pass' : 'fail';
     const got = res.every((r) => r.present) ? 'pass' : 'fail';
     rows.push({ step: m.step, t: m.t.toFixed(2), want, got: got === want ? got : got + ' ✗', scores: res.map((r) => `${midiToName(r.midi)} ${r.score.toFixed(1)}${r.how === 'excess' ? 'x' : ''}`).join('  ') });
   } else {

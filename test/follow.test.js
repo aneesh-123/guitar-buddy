@@ -118,29 +118,37 @@ test('two-string shapes need every string: both pass, either one alone does not'
   }
 });
 
-test('a second opinion on shapes pauses following until it answers, then catches up', async () => {
-  const { pluck, mixInto, noise } = await import('./synth.js');
-  const { midiToFreq, midiToName } = await import('../src/notes.js');
-  const sr = 48000, audio = new Float32Array(sr * 4);
-  // E2+E4 at 0.5 s, then B3 at 1.0 s (before the second opinion has answered)
-  for (const m of [40, 64]) mixInto(audio, pluck(midiToFreq(m), { dur: 0.5, amp: 0.25, seed: m }), sr * 0.5);
-  mixInto(audio, pluck(midiToFreq(59), { dur: 1.5, amp: 0.25, seed: 9 }), sr * 1.0);
-  mixInto(audio, noise(audio.length, 0.0005, 3), 0);
-  const exp = [
-    { index: 0, string: 6, fret: 0, midi: 40, name: 'E2', technique: 'pick', chord: [40, 64], at: [] },
-    { index: 1, string: 2, fret: 0, midi: 59, name: 'B3', technique: 'pick', at: [] },
-  ];
+function shapeThenB3() {
+  return import('./synth.js').then(async ({ pluck, mixInto, noise }) => {
+    const { midiToFreq } = await import('../src/notes.js');
+    const sr = 48000, audio = new Float32Array(sr * 4);
+    // E2+E4 at 0.5 s, then B3 at 1.0 s (before the second opinion has answered)
+    for (const m of [40, 64]) mixInto(audio, pluck(midiToFreq(m), { dur: 0.5, amp: 0.25, seed: m }), sr * 0.5);
+    mixInto(audio, pluck(midiToFreq(59), { dur: 1.5, amp: 0.25, seed: 9 }), sr * 1.0);
+    mixInto(audio, noise(audio.length, 0.0005, 3), 0);
+    const exp = [
+      { index: 0, string: 6, fret: 0, midi: 40, name: 'E2', technique: 'pick', chord: [40, 64], at: [] },
+      { index: 1, string: 2, fret: 0, midi: 59, name: 'B3', technique: 'pick', at: [] },
+    ];
+    return { sr, audio, exp };
+  });
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test('a borderline shape waits for the second opinion, then catches up', async () => {
+  const { midiToName } = await import('../src/notes.js');
+  const { sr, audio, exp } = await shapeThenB3();
   for (const verdict of [[true, true], [true, false]]) {
     const asked = [], evs = [];
     let answer;
-    const f = new TabFollower({ sampleRate: sr, expected: exp, onEvent: (e) => evs.push(e),
+    const f = new TabFollower({ sampleRate: sr, expected: exp, onEvent: (e) => evs.push(e), chordSureDb: 99, // nothing is clear-cut
       chordJudge: (clip, rate, midis) => { asked.push({ len: clip.length / rate, midis }); return new Promise((r) => { answer = () => r(midis.map((m, i) => ({ midi: m, present: verdict[i] }))); }); } });
     for (let i = 0; i < sr * 1.5; i += 128) f.process(audio.subarray(i, i + 128));
-    await new Promise((r) => setTimeout(r, 0));
+    await tick();
     assert.equal(asked.length, 1, 'asked once, about the shape');
     assert.deepEqual(asked[0].midis, [40, 64]);
     assert.equal(f.index, 0, 'waits for the answer');
-    answer(); await new Promise((r) => setTimeout(r, 0));
+    answer(); await tick();
     for (let i = sr * 1.5; i < audio.length; i += 128) f.process(audio.subarray(i, i + 128));
     if (verdict[1]) {
       assert.ok(evs.some((e) => e.type === 'hit' && e.index === 0), 'shape accepted');
@@ -150,6 +158,26 @@ test('a second opinion on shapes pauses following until it answers, then catches
       assert.ok(p && p.missing[0] === midiToName(64), 'told which string is missing');
       assert.equal(f.index, 0);
     }
+  }
+});
+
+test('a clear shape moves on at once; the second opinion can still flag it afterwards', async () => {
+  const { sr, audio, exp } = await shapeThenB3();
+  for (const agrees of [true, false]) {
+    const evs = [];
+    let answer = null;
+    const f = new TabFollower({ sampleRate: sr, expected: exp, onEvent: (e) => evs.push(e),
+      chordJudge: (clip, rate, midis) => new Promise((r) => { answer = () => r(midis.map((m) => ({ midi: m, present: agrees || m === 40 }))); }) });
+    for (let i = 0; i < sr * 0.9; i += 128) f.process(audio.subarray(i, i + 128));
+    assert.equal(f.index, 1, 'moved on without waiting');
+    for (let i = sr * 0.9; i < sr * 1.5; i += 128) f.process(audio.subarray(i, i + 128));
+    await tick();
+    assert.ok(answer, 'asked in the background');
+    answer(); await tick();
+    const doubt = evs.find((e) => e.type === 'doubt');
+    if (agrees) assert.ok(!doubt);
+    else { assert.ok(doubt && doubt.index === 0 && doubt.missing[0] === 'E4'); assert.equal(f.stats[0].partials, 1); }
+    assert.ok(evs.some((e) => e.type === 'hit' && e.index === 1), 'B3 caught either way');
   }
 });
 

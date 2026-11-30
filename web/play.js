@@ -13,13 +13,16 @@ let ear = 'off'; // 'off' | 'loading' | 'ready' | 'failed'
 function wantEar(tabNotes) {
   if (ear !== 'off' || !tabNotes.some((n) => n.chord)) return;
   ear = 'loading';
-  loadEar().then(() => { ear = 'ready'; }, (e) => { ear = 'failed'; console.warn('Basic Pitch unavailable:', e); });
+  loadEar().then(() => { ear = 'ready'; if (follower) follower.o.chordJudge = judgeShape; },
+    (e) => { ear = 'failed'; console.warn('Basic Pitch unavailable:', e); });
 }
+let doubted = new Set(); // notes the second opinion flagged after they were accepted (shown orange)
 async function judgeShape(clip, sr, midis, spectral) {
   if (ear !== 'ready') return null; // not loaded yet: the spectrum check decides
   const r = await earCheck(clip, sr, midis);
-  // Basic Pitch is sure, or it half-hears the note and the spectrum check agrees
-  return r.map((q, i) => ({ midi: q.midi, present: q.score >= 0.4 || (q.score >= 0.2 && spectral[i].present) }));
+  // Basic Pitch is sure, or it half-hears the note and the spectrum check agrees.
+  // (No spectral = a background re-check of a shape already accepted: only flag a clear miss.)
+  return r.map((q, i) => ({ midi: q.midi, present: q.score >= 0.4 || (q.score >= 0.2 && (!spectral || spectral[i].present)) }));
 }
 
 const $ = (id) => document.getElementById(id);
@@ -62,7 +65,7 @@ function renderTab() {
       if (k == null) cls.push('dim');
       else if (playingIdx >= 0) { if (m.i === playingIdx) cls.push('playing'); }
       else if (follower) { if (k < cur) cls.push('done'); if (k === cur) cls.push('cur'); }
-      if (troubleNotes.has(m.i)) cls.push('trouble');
+      if (troubleNotes.has(m.i) || doubted.has(m.i)) cls.push('trouble');
       html += `<span class="${cls.join(' ')}">${esc(l.slice(c, c + m.len))}</span>`;
       c += m.len - 1;
     }
@@ -100,7 +103,7 @@ function loadTab(text) {
   practice = null; $('practice').hidden = true;
   slice = notes;
   if (follower) follower.setExpected(slice);
-  skipped = new Set(); played = null;
+  skipped = new Set(); played = null; doubted = new Set();
   showResults(null);
   $('status').textContent = follower ? 'Play it from the first note whenever you are ready.' : 'Press Start, then play it from the first note. Go at your own pace.';
   redraw();
@@ -123,6 +126,11 @@ function onFollow(ev) {
     const strings = ev.expected.at.length;
     $('heard').innerHTML = `<span class="badc">Heard ${ev.heard.join(' + ')}, but not ${ev.missing.join(' + ')}.</span> ` +
       `This one is ${strings} strings at once; strike them together.`;
+  } else if (ev.type === 'doubt') {
+    // accepted at once, but the closer listen thinks a string didn't ring: flag it, don't stop
+    doubted.add(ev.expected.index);
+    $('heard').innerHTML = `<span class="warnc">On that two-string note, ${ev.missing.join(' + ')} may not have rung.</span> ` +
+      'It still counted, and it is marked orange in the tab.';
   } else if (ev.type === 'missed') {
     $('heard').innerHTML = `<span class="badc">Looks like you moved on past ${ev.expected.name}.</span>`;
   } else if (ev.type === 'done') {
@@ -144,7 +152,7 @@ function songRunDone() {
 }
 
 function restartRun() {
-  skipped = new Set(); played = null;
+  skipped = new Set(); played = null; doubted = new Set();
   if (follower) follower.restart(0);
 }
 
@@ -219,7 +227,7 @@ function endPractice(msg) {
   $('practice').hidden = true;
   slice = notes;
   if (follower) follower.setExpected(slice);
-  skipped = new Set(); played = null;
+  skipped = new Set(); played = null; doubted = new Set();
   showResults(null);
   $('status').innerHTML = msg || 'Play the whole song from the top whenever you are ready.';
   redraw();
@@ -291,7 +299,7 @@ $('start').onclick = async () => {
   ctx.createMediaStreamSource(stream).connect(node);
   rec = new Float32Array(sampleRate * 20); recPos = 0;
   let peak = 0;
-  follower = new TabFollower({ sampleRate, expected: slice, tuning, onEvent: onFollow, detector: { aboveNoiseDb: 10 }, chordJudge: judgeShape });
+  follower = new TabFollower({ sampleRate, expected: slice, tuning, onEvent: onFollow, detector: { aboveNoiseDb: 10 }, chordJudge: ear === 'ready' ? judgeShape : null });
   follower.det.onEvent = onDetectorEvent;
   node.port.onmessage = (e) => {
     const x = e.data;

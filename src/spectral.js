@@ -170,7 +170,7 @@ export function newSound(pre, post, { overSub = 1.0 } = {}) {
  *  - if all its harmonics are shared (it's an octave or a fifth-above-the-octave of a lower
  *    string), they must stand out above the lower string's own neighbouring harmonics.
  * Uses the onset difference (post minus pre) so notes that were already ringing don't count.
- * @returns {Array<{midi:number, present:boolean, score:number, how:'own'|'excess'}>}
+ * @returns {Array<{midi:number, present:boolean, score:number, min:number, how:'own'|'excess'}>}  (min = the threshold score was held to)
  */
 // Thresholds were set on a real guitar (Aneesh's tuning recording, takes screened for a real
 // pluck of the asked-for note), judged on a window about 0.2 s after the pluck.
@@ -207,7 +207,7 @@ export function chordPresence(pre, post, sr, midis, o = {}) {
     if (own.some((h) => h <= 4)) {
       const e = own.reduce((s, h) => s + P(h * f), 0);
       const score = db(e) - db(total);
-      return { midi: midis[i], present: score >= ownMinDb, score, how: 'own' };
+      return { midi: midis[i], present: score >= ownMinDb, score, min: ownMinDb, how: 'own' };
     }
     // every low harmonic is shared with a lower note: look for it standing out
     const lower = freqs.filter((g, j) => j !== i && g < f).sort((a, b) => a - b)[0];
@@ -221,6 +221,7 @@ export function chordPresence(pre, post, sr, midis, o = {}) {
     // An octave (or two) above a lower string sits on that string's even harmonics, which
     // are weak on a guitar; a fifth-type note sits on its strong 3rd/6th, so it needs more.
     const oct = Math.abs(Math.log2(f / lower) - Math.round(Math.log2(f / lower))) < 0.025;
-    return { midi: midis[i], present: score >= (oct ? excessOctaveMinDb : excessMinDb), score, how: 'excess' };
+    const min = oct ? excessOctaveMinDb : excessMinDb;
+    return { midi: midis[i], present: score >= min, score, min, how: 'excess' };
   });
 }
