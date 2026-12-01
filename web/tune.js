@@ -67,7 +67,7 @@ const PARTS = [...new Set(STEPS.map((s) => s.part))];
 
 
 let ctx = null, det = null, chunks = [], total = 0, sr = 48000;
-let k = -1, count = 0, lastOnset = -9, stepStart = 0, marks = [], finished = false;
+let k = -1, count = 0, lastOnset = -9, stepStart = 0, marks = [], finished = false, muteUntil = -1;
 
 function show() {
   const s = STEPS[k];
@@ -131,6 +131,7 @@ function onDet(ev) {
   if (ev.type !== 'onset' || finished || k < 0 || k >= STEPS.length) return;
   const s = STEPS[k];
   if (s.seconds || ev.time - lastOnset < 0.6) return; // a pluck rings a while; one count per pluck
+  if (ev.time < muteUntil) return; // that's the take being played back through the speakers
   lastOnset = ev.time;
   const t = ev.time;
   // wait until there is enough sound after the pluck to check it
@@ -143,11 +144,13 @@ function onDet(ev) {
       $('how').textContent = r.why === 'quiet' ? 'That one was too quiet to count. Pluck a bit firmer.' : `That didn't sound like ${midiToName(r.midi)}, so it wasn't counted. Try again.`;
       return;
     }
-    $('how').textContent = s.how;
     marks.push({ step: s.id, t, midis: s.at.map((p) => p.midi), shape: s.at, test: s.test || null });
     count++;
     show();
-    if (count >= s.n) setTimeout(() => { if (STEPS[k] === s) next(); }, 1200);
+    $('how').innerHTML = `Counted ${count} of ${s.n}. <span class="muted">Mistake? Press <b>Undo last take</b>.</span>`;
+    $('undo').disabled = false; $('hear').disabled = false;
+    // a moment to undo before moving on (undo also works after, it goes back a step)
+    if (count >= s.n) setTimeout(() => { if (STEPS[k] === s && count >= s.n) next(); }, 2000);
   }, 30);
 }
 
@@ -158,6 +161,47 @@ $('redo').onclick = () => {
   count = 0; stepStart = det.time; show();
 };
 $('done').onclick = () => finish();
+
+// Undo the last counted take. If it was on an earlier prompt, go back to that prompt.
+$('undo').onclick = () => {
+  if (finished) return;
+  const i = marks.findLastIndex((m) => !m.until);
+  if (i < 0) return;
+  const m = marks.splice(i, 1)[0];
+  const back = STEPS.findIndex((x) => x.id === m.step);
+  if (back !== k) {
+    // drop timed steps (quiet/talk) that came after it; they are redone on the way forward
+    marks = marks.filter((x) => !(x.until && x.t > m.t));
+    k = back;
+  }
+  count = marks.filter((x) => x.step === STEPS[k].id).length;
+  stepStart = det.time;
+  show();
+  $('how').textContent = `Undone. Play it again (${count} of ${STEPS[k].n} counted).`;
+  $('undo').disabled = !marks.some((x) => !x.until);
+  $('hear').disabled = $('undo').disabled;
+};
+
+// Play back the last counted take, to check it was right. The mic ignores plucks meanwhile.
+$('hear').onclick = () => {
+  const m = marks.findLast((x) => !x.until);
+  if (!m || !ctx) return;
+  const a = Math.max(0, Math.round((m.t - 0.05) * sr)), b = Math.min(total, a + Math.round(1.6 * sr));
+  const clip = new Float32Array(b - a);
+  let o = 0;
+  for (const c of chunks) { // copy [a, b) out of the recorded chunks
+    const s0 = Math.max(a, o), s1 = Math.min(b, o + c.length);
+    if (s1 > s0) clip.set(c.subarray(s0 - o, s1 - o), s0 - a);
+    o += c.length;
+    if (o >= b) break;
+  }
+  const buf = ctx.createBuffer(1, clip.length, sr);
+  buf.copyToChannel(clip, 0);
+  const src = ctx.createBufferSource();
+  src.buffer = buf; src.connect(ctx.destination); src.start();
+  muteUntil = det.time + clip.length / sr + 0.4;
+  $('how').textContent = `Playing back your last take (${STEPS.find((x) => x.id === m.step).say}).`;
+};
 // stuck on a step (it keeps refusing what you play): move on; whatever it did count is kept
 $('skipStep').onclick = () => { if (k >= 0 && k < STEPS.length && !finished) next(); };
 
@@ -169,7 +213,7 @@ function finish() {
   $('step').textContent = '';
   $('how').textContent = '';
   $('dots').textContent = '';
-  $('redo').hidden = true; $('done').hidden = true; $('skipStep').hidden = true;
+  $('redo').hidden = true; $('done').hidden = true; $('skipStep').hidden = true; $('undo').hidden = true; $('hear').hidden = true;
   const audio = new Float32Array(total);
   let o = 0;
   for (const c of chunks) { audio.set(c, o); o += c.length; }
@@ -204,7 +248,7 @@ $('start').onclick = async () => {
     if (total > sr * 600) finish(); // 10 minutes is plenty
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
-  $('start').hidden = true; $('redo').hidden = false; $('done').hidden = false; $('skipStep').hidden = false;
+  $('start').hidden = true; $('redo').hidden = false; $('done').hidden = false; $('skipStep').hidden = false; $('undo').hidden = false; $('hear').hidden = false;
   next();
 };
 
