@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="version" content="202612010349">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Train on My Guitar</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --panel:#f6f6f4; --ok:#0a7d32; --bad:#b3261e;
+          --train:#2f6fdb; --test:#d9822b; --goodbg:#e3f4e8; --badbg:#fbe4e2; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --panel:#1f1f1f;
+          --ok:#5fd38a; --bad:#ff8a80; --train:#7aa7ff; --test:#ffb066; --goodbg:#183824; --badbg:#3d1d1b; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; margin:0 auto; max-width:980px; padding:16px; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; margin:18px 0 6px; }
+  .muted { color:var(--muted); } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  button, select { font:inherit; padding:6px 12px; margin:3px 4px 3px 0; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:10px 0; }
+  .row { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
+  label.s { font-size:14px; display:inline-flex; align-items:center; gap:6px; }
+  input[type=range] { width:130px; }
+  #status { min-height:22px; }
+  canvas { width:100%; height:180px; display:block; border:1px solid var(--line); border-radius:6px; background:var(--bg); }
+  .legend span { display:inline-block; margin-right:14px; font-size:13px; }
+  .sw { display:inline-block; width:14px; height:4px; border-radius:2px; vertical-align:middle; margin-right:4px; }
+  #summary { display:flex; flex-wrap:wrap; gap:12px 28px; margin:8px 0; }
+  .stat .big { font-size:26px; font-variant-numeric:tabular-nums; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-weight:600; color:var(--muted); }
+  .tableWrap { max-height:460px; overflow:auto; }
+  .pill { display:inline-block; padding:1px 7px; border-radius:10px; font-size:13px; margin:1px 2px 1px 0; white-space:nowrap; }
+  .pill.good { background:var(--goodbg); color:var(--ok); }
+  .pill.wrong { background:var(--badbg); color:var(--bad); }
+  .wrow { display:flex; align-items:center; gap:8px; margin:3px 0; font-size:14px; }
+  .wname { width:130px; flex:none; }
+  .wbar { height:12px; border-radius:3px; display:inline-block; }
+  .wbar.plus { background:var(--ok); } .wbar.minus { background:var(--bad); }
+  a { color:var(--train); }
+</style>
+</head>
+<body>
+<h1>Train on my guitar</h1>
+<p class="muted" style="margin:0">Basic Pitch scores every note: "how sure am I this is sounding?" Today the app counts a note when the score is 0.4 or more. That works for most of your notes, but it lets through <b>ghost notes</b>: overtones (low E also makes a faint B), strings that keep ringing, and voices. Here you train a small model on some of your takes to tell real notes from ghosts, then see how it does on takes it has never seen. Everything runs in this tab.</p>
+
+<div class="panel">
+  <div class="row">
+    <button id="sampleBtn">Use my sample takes</button>
+    <label class="s">or load a tuning-page recording <input type="file" id="file" accept=".wav,audio/wav"></label>
+  </div>
+  <div id="recInfo" class="muted" style="font-size:13px"></div>
+  <div id="status"></div>
+  <div id="emptyNote" class="muted" style="font-size:13px"></div>
+</div>
+
+<div class="panel" id="trainPanel" hidden>
+  <h2 style="margin-top:0">Training knobs</h2>
+  <div class="row">
+    <label class="s">Learn from
+      <select id="frac"><option value="0.25">a quarter of the takes</option><option value="0.5" selected>half the takes</option><option value="0.75">three quarters</option></select></label>
+    <label class="s">Model
+      <select id="kind"><option value="simple" selected>Simple (one layer)</option><option value="net">Bigger (small network)</option></select></label>
+    <label class="s">Training steps <input type="range" id="steps" min="20" max="3000" step="20" value="400"> <span id="stepsVal">400</span></label>
+    <label class="s" title="How much worse is missing one of your real notes than letting one ghost through?">Missing a real note costs <input type="range" id="weight" min="0.5" max="8" step="0.5" value="2"> <span id="weightVal">2×</span> a ghost</label>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="trainBtn"><b>Train</b></button>
+    <button id="splitBtn">Shuffle which takes it learns from</button>
+    <span id="stepInfo" class="muted" style="font-size:13px"></span>
+  </div>
+  <h2>Error while training</h2>
+  <canvas id="loss"></canvas>
+  <div class="legend muted"><span><i class="sw" style="background:var(--train)"></i>on takes it learns from</span><span><i class="sw" style="background:var(--test)"></i>on takes it never sees</span></div>
+  <p class="muted" style="font-size:13px;margin:4px 0 0">Both lines going down means it's learning. If the blue keeps falling while the orange climbs back up, it's memorising your takes instead of learning. Try fewer steps.</p>
+</div>
+
+<div id="results" hidden>
+  <h2>Results on the takes it never saw</h2>
+  <div id="splitInfo" class="muted" style="font-size:13px"></div>
+  <div id="summary"></div>
+  <div id="learned"></div>
+  <h2>Take by take</h2>
+  <div class="tableWrap"><table id="table"></table></div>
+</div>
+
+<p class="muted" style="font-size:13px;margin-top:20px"><a href="basicpitch.html">Basic Pitch test bench</a> · <a href="tune.html">Tuning recording</a> · <a href="play.html">Play</a></p>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612010349","../src/compare.js":"../src/compare.js?v=202612010349","../src/detector.js":"../src/detector.js?v=202612010349","../src/fft.js":"../src/fft.js?v=202612010349","../src/follow.js":"../src/follow.js?v=202612010349","../src/index.js":"../src/index.js?v=202612010349","../src/notes.js":"../src/notes.js?v=202612010349","../src/riff.js":"../src/riff.js?v=202612010349","../src/sections.js":"../src/sections.js?v=202612010349","../src/spectral.js":"../src/spectral.js?v=202612010349","../src/tab.js":"../src/tab.js?v=202612010349","../src/tuning.js":"../src/tuning.js?v=202612010349","../src/videosync.js":"../src/videosync.js?v=202612010349","../src/wav.js":"../src/wav.js?v=202612010349","../src/yin.js":"../src/yin.js?v=202612010349","./app.js":"./app.js?v=202612010349","./basicpitch.js":"./basicpitch.js?v=202612010349","./follow.js":"./follow.js?v=202612010349","./fretboard.js":"./fretboard.js?v=202612010349","./play.js":"./play.js?v=202612010349","./playback.js":"./playback.js?v=202612010349","./secondear.js":"./secondear.js?v=202612010349","./single.js":"./single.js?v=202612010349","./songs.js":"./songs.js?v=202612010349","./train.js":"./train.js?v=202612010349","./tune.js":"./tune.js?v=202612010349","./video.js":"./video.js?v=202612010349"}}</script>
+<script type="module" src="train.js?v=202612010349"></script>
+</body>
+</html>
