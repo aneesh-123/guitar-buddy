@@ -6,6 +6,7 @@ import { SONGS } from './songs.js';
 import { drawFretboard, likelyPosition, describeMiss } from './fretboard.js';
 import { playNotes } from './playback.js';
 import { loadEar, earCheck } from './secondear.js';
+import { earVerdict } from '../src/spectral.js';
 
 // Two-string shapes get a second opinion from Basic Pitch (see secondear.js). It is loaded
 // only when a song has shapes. If it can't load or is slow, the spectrum check decides alone.
@@ -21,9 +22,8 @@ let doubted = new Set(); // notes the second opinion flagged after they were acc
 async function judgeShape(clip, sr, midis, spectral) {
   if (ear !== 'ready') return null; // not loaded yet: the spectrum check decides
   const r = await earCheck(clip, sr, midis);
-  // Basic Pitch is sure, or it half-hears the note and the spectrum check agrees.
-  // (No spectral = a background re-check of a shape already accepted: only flag a clear miss.)
-  return r.map((q, i) => ({ midi: q.midi, present: q.score >= 0.4 || (q.score >= 0.2 && (!spectral || spectral[i].present)) }));
+  const present = earVerdict(r.map((q) => q.score), spectral);
+  return r.map((q, i) => ({ midi: q.midi, present: present[i] }));
 }
 
 const $ = (id) => document.getElementById(id);

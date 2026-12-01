@@ -174,7 +174,22 @@ export function newSound(pre, post, { overSub = 1.0 } = {}) {
  */
 // Thresholds were set on a real guitar (Aneesh's tuning recording, takes screened for a real
 // pluck of the asked-for note), judged on a window about 0.2 s after the pluck.
-export const CHORD_DEFAULTS = { ownMinDb: -16, excessMinDb: 1, excessOctaveMinDb: -5, maxHz: 4000 };
+// 2026-12-01: octave threshold raised -5 -> 0 after his second recording (low E alone scored
+// -2 for the high e); anything within 3 dB of a threshold goes to Basic Pitch anyway.
+export const CHORD_DEFAULTS = { ownMinDb: -16, excessMinDb: 1, excessOctaveMinDb: 0, maxHz: 4000 };
+
+/**
+ * Combine Basic Pitch's "is this note sounding" scores (0-1, one per expected note) with the
+ * spectrum check. On Aneesh's guitar: strings that rang scored 0.27-0.88 (the low E and the
+ * top strings of a strummed chord are the weak ones); strings that didn't, but whose pitch was
+ * an overtone of one that did, scored up to 0.36. So: sure above `hi`; between `lo` and `hi`
+ * only if the spectrum check agrees. Chords of 3+ strings get a lower `hi` (strums are uneven).
+ * With no spectrum result (a background re-check), only a clear miss (< lo) counts as missing.
+ */
+export function earVerdict(scores, spectral = null, { lo = 0.2, hi2 = 0.4, hiChord = 0.3 } = {}) {
+  const hi = scores.length > 2 ? hiChord : hi2;
+  return scores.map((q, i) => q >= hi || (q >= lo && (!spectral || !!spectral[i].present)));
+}
 
 export function chordPresence(pre, post, sr, midis, o = {}) {
   const { ownMinDb, excessMinDb, excessOctaveMinDb, maxHz } = { ...CHORD_DEFAULTS, ...o };
