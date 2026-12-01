@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="A hands-on explainer: overtones, ghost notes, and how Basic Pitch stacks harmonics to tell a real note from a ghost.">
 <title>Ghost Notes, Explained</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="Why my guitar app hears a B3 I never played">
+<meta property="og:description" content="Overtones, ghost notes, and how Spotify's Basic Pitch tells them apart. 14 interactive slides you can play.">
+<meta property="og:url" content="https://aneesh-123.github.io/guitar-buddy/web/ghost-notes.html">
+<meta property="og:image" content="https://aneesh-123.github.io/guitar-buddy/web/ghost-notes-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Why my guitar app hears a B3 I never played">
+<meta name="twitter:description" content="Overtones, ghost notes, and how Spotify's Basic Pitch tells them apart. 14 interactive slides you can play.">
+<meta name="twitter:image" content="https://aneesh-123.github.io/guitar-buddy/web/ghost-notes-card.png">
+<meta name="twitter:image:alt" content="A sound picture of a low E string: five bright rows, with the B3 row marked as a ghost note.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap">
@@ -334,7 +346,7 @@ function play(f0, parts = [1,2,3,4,5], { dur = 2.6, pure = false } = {}) {
 
 // ---------- canvas helpers ----------
 function fit(cv) {
-  const r = devicePixelRatio || 1, w = cv.clientWidth, h = +cv.getAttribute('height');
+  const r = devicePixelRatio || 1, w = cv.clientWidth, h = +(cv.dataset.h || (cv.dataset.h = cv.getAttribute('height')));
   if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); cv.style.height = h + 'px'; }
   const ctx = cv.getContext('2d'); ctx.setTransform(r, 0, 0, r, 0, 0); return [ctx, w, h];
 }
