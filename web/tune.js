@@ -11,6 +11,7 @@
 import { NoteDetector, midiToName, midiToFreq } from '../src/index.js';
 import { Yin } from '../src/yin.js';
 import { encodeWav } from '../src/wav.js';
+import { chordPresence } from '../src/spectral.js';
 import { drawFretboard } from './fretboard.js';
 
 const $ = (id) => document.getElementById(id);
@@ -104,11 +105,18 @@ function realTake(t, s) {
   if (!pre || !post) return { ok: false, midi };
   const db = (x) => 10 * Math.log10(x.reduce((a, v) => a + v * v, 0) / x.length + 1e-12);
   if (db(post) - db(pre) < 8) return { ok: false, midi, why: 'quiet' };
+  if (s.at.length > 1 && !['pulloff', 'hammer', 'slide'].includes(s.id)) {
+    // Several strings at once: the mix doesn't repeat at the low string's period (A fret 2 +
+    // high e only repeats every 3 of them), so a pitch tracker can't check it. Instead the low
+    // string's own harmonics must be part of what's new since the pluck. (Whether the other
+    // strings rang is what this recording is for, so it isn't checked here.)
+    const low = chordPresence(pre, post, sr, s.at.map((p) => p.midi)).find((r) => r.midi === midi);
+    return { ok: !!(low && low.present), midi, why: 'pitch' };
+  }
   yin = yin || new Yin({ sampleRate: sr, frameSize: F, minFreq: 70, maxFreq: 1500 });
   const f = midiToFreq(midi);
   const near = yin.detectNear(post, f, 60);
-  // a strummed chord is less clean than one string: be looser on its bass note
-  if (!(near.aperiodicity < (s.at.length > 2 ? 0.5 : 0.35) && !near.noDip)) return { ok: false, midi, why: 'pitch' };
+  if (!(near.aperiodicity < 0.35 && !near.noDip)) return { ok: false, midi, why: 'pitch' };
   // A higher note also repeats every 2, 3 or 4 of its own periods, so it can pass for a lower
   // one (open high e passed for the A string). If an octave/fifth above fits as well, it was that.
   if (s.at.length === 1) for (const h of [2, 3, 4]) {
@@ -150,6 +158,8 @@ $('redo').onclick = () => {
   count = 0; stepStart = det.time; show();
 };
 $('done').onclick = () => finish();
+// stuck on a step (it keeps refusing what you play): move on; whatever it did count is kept
+$('skipStep').onclick = () => { if (k >= 0 && k < STEPS.length && !finished) next(); };
 
 function finish() {
   if (finished) return;
@@ -159,7 +169,7 @@ function finish() {
   $('step').textContent = '';
   $('how').textContent = '';
   $('dots').textContent = '';
-  $('redo').hidden = true; $('done').hidden = true;
+  $('redo').hidden = true; $('done').hidden = true; $('skipStep').hidden = true;
   const audio = new Float32Array(total);
   let o = 0;
   for (const c of chunks) { audio.set(c, o); o += c.length; }
@@ -194,7 +204,7 @@ $('start').onclick = async () => {
     if (total > sr * 600) finish(); // 10 minutes is plenty
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
-  $('start').hidden = true; $('redo').hidden = false; $('done').hidden = false;
+  $('start').hidden = true; $('redo').hidden = false; $('done').hidden = false; $('skipStep').hidden = false;
   next();
 };
 
