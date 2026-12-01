@@ -3,3 +3,4 @@ node_modules/
 *.wav
 .scratch/
 !test/fixtures/*.wav
+!web/data/*.wav
