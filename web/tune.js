@@ -57,7 +57,11 @@ part('Not guitar', [
   { id: 'quiet', say: "Don't play: stay quiet for 5 seconds", how: 'Rest a hand on the strings. This teaches it what your room sounds like.', at: [], seconds: 5 },
   { id: 'talk', say: "Don't play: just talk for 10 seconds", how: 'Say anything. This teaches it what a voice sounds like.', at: [], seconds: 10 },
 ]);
-const STEPS = steps;
+// Quick (default, ~3 min): just the two-string shapes and the chords, fewer takes each.
+// Full (?full=1, ~8 min): everything.
+const FULL = new URLSearchParams(location.search).has('full');
+const QUICK_TAKES = { 'Two strings at once': (s) => (s.id.startsWith('both') ? 3 : 2), Chords: () => 3 };
+const STEPS = FULL ? steps : steps.filter((s) => QUICK_TAKES[s.part]).map((s) => ({ ...s, n: QUICK_TAKES[s.part](s) }));
 const PARTS = [...new Set(STEPS.map((s) => s.part))];
 
 
@@ -159,7 +163,7 @@ function finish() {
   const audio = new Float32Array(total);
   let o = 0;
   for (const c of chunks) { audio.set(c, o); o += c.length; }
-  const labels = { kind: 'guitar-buddy-tuning', layout: 2, version: document.querySelector('meta[name=version]')?.content || null, sampleRate: sr, steps: STEPS.map(({ id, part, say, n, seconds, test }) => ({ id, part, say, n, seconds, test })), marks };
+  const labels = { kind: 'guitar-buddy-tuning', layout: 2, mode: FULL ? 'full' : 'quick', version: document.querySelector('meta[name=version]')?.content || null, sampleRate: sr, steps: STEPS.map(({ id, part, say, n, seconds, test }) => ({ id, part, say, n, seconds, test })), marks };
   const url = URL.createObjectURL(new Blob([encodeWav(audio, sr, labels)], { type: 'audio/wav' }));
   const name = `guitar-buddy-tuning-${new Date().toISOString().slice(0, 10)}.wav`;
   const a = document.createElement('a');
@@ -195,3 +199,6 @@ $('start').onclick = async () => {
 };
 
 drawFretboard($('board'), {});
+$('intro').innerHTML = FULL
+  ? 'About 8 minutes, in 6 short parts: every string, two-string shapes, a few chords and techniques. It records them and gives you one file to send to Claude. You can stop early and still save what you have. <a href="tune.html">Quick version (3 min)</a>'
+  : 'About 3 minutes: a few two-string shapes (both strings, then each one alone) and five chords. It records them and gives you one file to send to Claude. <a href="tune.html?full=1">Full version (8 min)</a>';
