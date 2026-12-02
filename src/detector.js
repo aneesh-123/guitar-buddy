@@ -32,6 +32,7 @@ export const DEFAULTS = {
   yinThreshold: 0.15,
   gateDb: -60,          // absolute floor (dBFS) for anything to count
   aboveNoiseDb: 14,     // must also be this far above the running noise floor
+  floorHoldSec: 1.5,    // the noise floor estimate doesn't creep up this soon after an onset
   onsetRiseDb: 9,       // bright-loudness jump that counts as an onset
   onsetRiseWhileRingingDb: 6, // lower bar while a note rings (new notes rise less over it)
   onsetLookbackMs: 30,
@@ -157,9 +158,12 @@ export class NoteDetector {
     this.levels.push(lvl);
     if (this.levels.length > 400) this.levels.shift();
 
-    // noise floor: drops instantly, rises slowly (~3 dB/s)
+    // noise floor: drops instantly, rises slowly (~3 dB/s), but only while nothing is being
+    // played (no note ringing, no onset in the last floorHoldSec). Otherwise ~20 s of
+    // non-stop playing (never a quiet gap between notes) walks the "floor" up to the
+    // guitar's own level, and from then on every pluck is gated out as background.
     if (lvl.raw < this.noiseFloor) this.noiseFloor = lvl.raw;
-    else this.noiseFloor += 3 * this.hopSec;
+    else if (!this.active && (this.lastOnset < 0 || tStart - this.lastOnset > this.o.floorHoldSec)) this.noiseFloor += 3 * this.hopSec;
 
     let p = null;
     if (this.bufFill >= frameSize) {
