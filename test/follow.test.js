@@ -233,3 +233,27 @@ test('Blinding Lights excerpt (two-string shapes, pull-offs) can be followed sta
     assert.equal(evs.filter((e) => e.type === 'wrong' || e.type === 'partial').length, 0, evs.filter((e) => e.type === 'wrong' || e.type === 'partial').map((e) => `${e.type} at ${e.index + 1}`).join(', '));
   }
 });
+
+for (const name of ['Luma Theme', 'Dracula']) {
+  test(`${name} (converted from Songsterr) parses cleanly and can be followed start to finish`, async () => {
+    const { SONGS } = await import('../web/songs.js');
+    const { parseTab } = await import('../src/tab.js');
+    const { pluck, mixInto, noise } = await import('./synth.js');
+    const { midiToFreq } = await import('../src/notes.js');
+    const s = SONGS.find((x) => x.title.includes(name));
+    assert.ok(s, `${name} is in the song list`);
+    const { notes, warnings } = parseTab(s.tab);
+    assert.deepEqual(warnings, []);
+    assert.ok(notes.length > 50);
+    const step = 0.4;
+    const audio = new Float32Array(Math.round((notes.length * step + 3) * 48000));
+    notes.forEach((n, i) => mixInto(audio, pluck(midiToFreq(n.midi), { dur: step * 1.5, amp: 0.2 * (n.technique === 'legato' ? 0.6 : 1), legato: n.technique === 'legato', seed: i + 1 }), Math.round((0.5 + i * step) * 48000)));
+    mixInto(audio, noise(audio.length, 0.0005, 7), 0);
+    const f = new TabFollower({ sampleRate: 48000, expected: notes });
+    const evs = [];
+    for (let i = 0; i < audio.length; i += 128) evs.push(...f.process(audio.subarray(i, i + 128)));
+    assert.ok(f.done, `stuck at note ${f.index + 1} (${notes[f.index]?.name})`);
+    const bad = evs.filter((e) => e.type === 'wrong' || e.type === 'partial');
+    assert.equal(bad.length, 0, bad.map((e) => `${e.type} at ${e.index + 1}`).join(', '));
+  });
+}
