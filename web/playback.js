@@ -36,7 +36,10 @@ function pluckBuffer(ctx, midi) {
  * @param {{secPerNote?:number, onNote?:(i:number)=>void, onEnd?:()=>void}} o
  * @returns {{stop:()=>void, endsAt:number}}  endsAt in ctx.currentTime seconds (incl. ring-out)
  */
-export function playNotes(ctx, notes, { secPerNote = 0.6, onNote, onEnd } = {}) {
+export function playNotes(ctx, notes, { secPerNote = 0.6, beats = null, onNote, onEnd } = {}) {
+  // beats (optional, one per note): play in rhythm, secPerNote = seconds per beat
+  const at = []; let acc = 0;
+  for (let i = 0; i < notes.length; i++) { at.push(acc); acc += beats ? beats[i] || 1 : 1; }
   const t0 = ctx.currentTime + 0.1;
   const gain = ctx.createGain();
   gain.gain.value = 0.8;
@@ -47,13 +50,13 @@ export function playNotes(ctx, notes, { secPerNote = 0.6, onNote, onEnd } = {}) 
       const s = ctx.createBufferSource();
       s.buffer = pluckBuffer(ctx, m);
       s.connect(gain);
-      s.start(t0 + i * secPerNote);
+      s.start(t0 + at[i] * secPerNote);
       srcs.push(s);
     }
-    if (onNote) timers.push(setTimeout(() => onNote(i), (0.1 + i * secPerNote) * 1000));
+    if (onNote) timers.push(setTimeout(() => onNote(i), (0.1 + at[i] * secPerNote) * 1000));
   });
   const ring = 0.9;
-  const endsAt = t0 + notes.length * secPerNote + ring;
+  const endsAt = t0 + (beats ? acc : notes.length) * secPerNote + ring;
   timers.push(setTimeout(() => { gain.disconnect(); if (onEnd) onEnd(); }, (endsAt - ctx.currentTime) * 1000));
   let stopped = false;
   return {

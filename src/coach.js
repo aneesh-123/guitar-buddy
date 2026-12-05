@@ -30,19 +30,24 @@ export const COACH_DEFAULTS = {
  */
 export function summariseRun(stats, skipped = [], o = {}) {
   const c = { ...COACH_DEFAULTS, ...o };
+  // o.beats (optional, by note index): how long each note lasts in beats. Then a gap is
+  // judged against the length of the note before it (a held note isn't a hesitation), and
+  // pace is seconds per beat.
+  const beats = o.beats || null;
   const sk = new Set(skipped);
   const gaps = [];
-  let prevT = null;
+  let prevT = null, prevI = null;
   const notes = stats.map((s) => {
     const gap = s.hitTime != null && prevT != null ? s.hitTime - prevT : null;
+    const len = beats && prevI != null ? beats[prevI] || 1 : 1; // beats the gap should last
     // after a skip (the listener missed it) the time is unknown, so the next gap is too
-    prevT = sk.has(s.index) ? null : s.hitTime ?? prevT;
-    if (gap != null && gap > 0) gaps.push(gap);
-    return { index: s.index, tries: s.tries, wrong: [...(s.wrong || [])], partials: s.partials || 0, missed: !!s.missed, skipped: sk.has(s.index), gap, pause: false };
+    if (sk.has(s.index)) prevT = null; else if (s.hitTime != null) { prevT = s.hitTime; prevI = s.index; }
+    if (gap != null && gap > 0) gaps.push(gap / len);
+    return { index: s.index, tries: s.tries, wrong: [...(s.wrong || [])], partials: s.partials || 0, missed: !!s.missed, skipped: sk.has(s.index), gap, len, pause: false };
   });
   const sorted = [...gaps].sort((a, b) => a - b);
   const pace = sorted.length ? sorted[sorted.length >> 1] : null;
-  if (pace != null) for (const n of notes) n.pause = n.gap != null && n.gap > Math.max(c.pauseMinSec, c.pauseFactor * pace);
+  if (pace != null) for (const n of notes) n.pause = n.gap != null && n.gap > Math.max(c.pauseMinSec, c.pauseFactor * pace * n.len);
   const hits = stats.filter((s) => s.hitTime != null).map((s) => s.hitTime);
   return {
     notes, pace,
