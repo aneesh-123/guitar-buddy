@@ -5,6 +5,7 @@ import { encodeWav } from '../src/wav.js';
 import { SONGS } from './songs.js';
 import { drawFretboard, likelyPosition, describeMiss } from './fretboard.js';
 import { playNotes } from './playback.js';
+import { startVoice, SAY } from './voice.js';
 import { loadEar, earCheck } from './secondear.js';
 import { earVerdict } from '../src/spectral.js';
 
@@ -260,13 +261,13 @@ $('hear').onclick = async () => {
   await audioCtx();
   const list = slice;
   muted = true; // don't let the mic count the speakers as playing
-  $('hear').textContent = '■ Stop';
+  $('hear').textContent = '■ Stop'; $('hear').classList.add('playing');
   playback = playNotes(ctx, list, {
     secPerNote: +$('speed').value,
     onNote: (i) => { playingIdx = list[i].index; redraw(); },
     onEnd: () => {
       playback = null; playingIdx = -1; muted = false;
-      $('hear').textContent = '▶ Hear it';
+      $('hear').textContent = '▶ Hear it'; $('hear').classList.remove('playing');
       restartRun(); redraw();
     },
   });
@@ -326,6 +327,15 @@ $('start').onclick = async () => {
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
   $('start').hidden = true; $('restart').disabled = false; $('skip').disabled = false;
+  startVoice([
+    { name: 'stop', re: SAY.stop, press: ['#hear.playing'] },
+    { name: 'hear it', re: SAY.hear, press: ['#hear'], hint: 'hear it' },
+    { name: 'it missed', re: SAY.missed, press: ['#skip'], hint: 'I played it' },
+    { name: 'practise', re: SAY.practise, press: ['button[data-spot]'], hint: 'practise' },
+    { name: 'back', re: SAY.back, press: ['#back'], hint: 'back' },
+    { name: 'again', re: SAY.again, press: ['#restart'], hint: 'again' },
+    { name: 'next', re: SAY.next, press: ['button[data-spot]'] },
+  ], { hint: $('voice') });
   $('status').textContent = practice ? 'Play the highlighted part. Slowly is fine.' : 'Listening. Play from the first note, at your own pace.';
   redraw();
 };
