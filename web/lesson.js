@@ -5,6 +5,7 @@ import { barNumbers, halfway, pickFocus, cleanAt } from '../src/lesson.js';
 import { SONGS } from './songs.js';
 import { drawFretboard, likelyPosition } from './fretboard.js';
 import { playNotes } from './playback.js';
+import { startVoice, SAY } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 const ORD = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th', 5: '5th', 6: '6th' };
@@ -161,6 +162,7 @@ function drillRunDone() {
 }
 
 function startSecond() {
+  if (playback) playback.stop();
   phase = 'second';
   slips = new Set([...slips].filter((i) => i < half));
   const watch = focus.again.length ? ` The same move comes back in bar ${bars[focus.again[0]]} (highlighted), so watch for it.` : '';
@@ -247,13 +249,13 @@ async function hear() {
   await audioCtx();
   const list = slice;
   muted = true; // don't let the mic count the speakers as playing
-  $('hear').textContent = '■ Stop';
+  $('hear').textContent = '■ Stop'; $('hear').classList.add('playing');
   playback = playNotes(ctx, list, {
     secPerNote: 0.8,
     onNote: (i) => { playingIdx = list[i].index; redraw(); },
     onEnd: () => {
       playback = null; playingIdx = -1; muted = false;
-      const b = $('hear'); if (b) b.textContent = '▶ Hear it slowly';
+      const b = $('hear'); if (b) { b.textContent = '▶ Hear it slowly'; b.classList.remove('playing'); }
       if (follower && listening) follower.restart(0);
       redraw();
     },
@@ -308,6 +310,14 @@ async function startMic() {
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
   $('tools').hidden = false;
   listening = true;
+  // hands stay on the guitar: say it instead of clicking (starts by itself, nothing to set up)
+  startVoice([
+    { name: 'stop', re: SAY.stop, press: ['#hear.playing'] },
+    { name: 'hear it', re: SAY.hear, press: ['#hear'], hint: 'hear it' },
+    { name: 'it missed', re: SAY.missed, press: ['#skip'], hint: 'I played it' },
+    { name: 'again', re: SAY.again, press: ['#redo', '#again'], hint: 'again' },
+    { name: 'next', re: SAY.next, press: ['#onwards'], hint: 'next' },
+  ], { hint: $('voice') });
   beginFirst();
 }
 
