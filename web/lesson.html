@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="version" content="202612052116">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guitar Buddy · Lesson</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --ok:#0a7d32; --okbg:#dff3e6; --bad:#b3261e; --badbg:#fde2e0; --cur:#1a5fd0; --curbg:#dce8ff; --warn:#c26a00; --warnbg:#ffe7c2; --panel:#f6f6f6; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --ok:#5fd38a; --okbg:#173823; --bad:#ff8a80; --badbg:#4a1d1a; --cur:#8ab4ff; --curbg:#1d3357; --warn:#ffb454; --warnbg:#5a3d10; --panel:#1f1f1f; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif; margin:0 auto; max-width:920px; padding:16px; }
+  h1 { font-size:22px; margin:0; }
+  a { color:var(--cur); }
+  .muted { color:var(--muted); } .okc { color:var(--ok); font-weight:600; } .badc { color:var(--bad); }
+  button, select { font:inherit; padding:7px 14px; margin:2px 6px 2px 0; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--cur); border-color:var(--cur); color:#fff; font-weight:700; }
+  button.big { font-size:20px; padding:12px 26px; }
+  button.link { background:none; border:0; padding:4px 0; color:var(--muted); text-decoration:underline; font-size:14px; }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:10px; }
+  header .grow { flex:1; }
+  #steps { display:flex; gap:6px; margin:6px 0 12px; padding:0; list-style:none; flex-wrap:wrap; }
+  #steps li { flex:1; min-width:120px; padding:6px 10px; border-radius:8px; background:var(--panel); color:var(--muted); font-size:14px; border:1px solid var(--line); }
+  #steps li.now { background:var(--curbg); color:var(--cur); border-color:var(--cur); font-weight:700; }
+  #steps li.did { color:var(--ok); }
+  #steps li.did::before { content:'✓ '; }
+  #coach { display:flex; gap:12px; align-items:flex-start; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:0 0 12px; }
+  #coach.focus { background:var(--warnbg); border-color:var(--warn); }
+  #coach.win { background:var(--okbg); border-color:var(--ok); }
+  #coach .face { font-size:34px; line-height:1; }
+  #coach .say { flex:1; }
+  #say1 { font-size:20px; font-weight:700; margin:0 0 4px; }
+  #say2 p { margin:4px 0; }
+  #say2 .tip { margin-top:8px; padding-left:10px; border-left:3px solid var(--warn); }
+  .dots b { display:inline-block; width:14px; height:14px; border-radius:50%; border:2px solid var(--ok); margin-right:4px; vertical-align:middle; }
+  .dots b.full { background:var(--ok); }
+  #tab { font:18px/1.35 ui-monospace, Menlo, Consolas, monospace; overflow-x:auto; padding:8px 0; margin:0; }
+  #tab span.n { border-radius:3px; }
+  #tab span.done { color:var(--ok); font-weight:700; }
+  #tab span.slip { color:var(--bad); font-weight:700; text-decoration:underline wavy; }
+  #tab span.dim { opacity:.3; }
+  #tab span.focus { background:var(--warnbg); }
+  #tab span.cur { background:var(--curbg); color:var(--cur); font-weight:700; outline:2px solid var(--cur); }
+  #tab span.playing { background:var(--ok); color:var(--bg); }
+  #next { font-size:24px; font-weight:700; min-height:34px; }
+  #heard { min-height:24px; }
+  #board { width:100%; height:auto; display:block; margin:6px 0 0; }
+  #board .string { stroke:var(--muted); } #board .fret { stroke:var(--line); stroke-width:2; } #board .nut { stroke:var(--fg); stroke-width:5; }
+  #board .inlay { fill:var(--line); } #board .fnum, #board .sname { fill:var(--muted); font:12px system-ui; text-anchor:middle; }
+  #board .target { fill:none; stroke:var(--cur); stroke-width:3; } #board .tlabel { fill:var(--cur); font:bold 13px system-ui; text-anchor:middle; }
+  #board .played.ok { fill:var(--ok); } #board .played.bad { fill:var(--bad); } #board .played.live { fill:var(--muted); }
+  #board .mark { fill:var(--bg); font:bold 13px system-ui; text-anchor:middle; }
+  #board .plabel { font:bold 13px system-ui; text-anchor:middle; } #board .plabel.bad { fill:var(--bad); } #board .plabel.live { fill:var(--muted); }
+  #meter { display:inline-block; width:90px; height:8px; background:var(--line); vertical-align:middle; border-radius:4px; overflow:hidden; } #meterFill { height:8px; width:0; background:var(--ok); }
+  #tools { margin-top:6px; }
+  table.sum { border-collapse:collapse; margin:8px 0 4px; } table.sum td { padding:2px 14px 2px 0; }
+  @media (max-width:600px) { #tab { font-size:15px; } #next { font-size:19px; } #say1 { font-size:18px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guitar Buddy · Lesson</h1>
+  <span class="grow"></span>
+  <select id="song" aria-label="Song"></select>
+  <span id="meter" title="Mic level"><div id="meterFill"></div></span>
+</header>
+
+<ol id="steps">
+  <li data-step="first">1. Play the first half</li>
+  <li data-step="drill">2. One thing to work on</li>
+  <li data-step="second">3. Play the second half</li>
+  <li data-step="done">4. How it went</li>
+</ol>
+
+<div id="coach">
+  <div class="face" aria-hidden="true">🎸</div>
+  <div class="say">
+    <div id="say1"></div>
+    <div id="say2"></div>
+    <div id="act"></div>
+  </div>
+</div>
+
+<pre id="tab"></pre>
+<div id="next"></div>
+<svg id="board" role="img" aria-label="Fretboard: the ring is the note to play, the dot is what you played"></svg>
+<div id="heard" class="muted"></div>
+
+<div id="tools" hidden>
+  <button id="again" class="link">Start this part again</button> ·
+  <button id="skip" class="link" title="Use this when you played it right and it didn't notice">It missed my note</button> ·
+  <a href="play.html" class="muted" style="font-size:14px">Free play</a>
+  · <span id="ver" class="muted" style="font-size:14px"></span>
+</div>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612052116","../src/compare.js":"../src/compare.js?v=202612052116","../src/detector.js":"../src/detector.js?v=202612052116","../src/fft.js":"../src/fft.js?v=202612052116","../src/follow.js":"../src/follow.js?v=202612052116","../src/index.js":"../src/index.js?v=202612052116","../src/lesson.js":"../src/lesson.js?v=202612052116","../src/notes.js":"../src/notes.js?v=202612052116","../src/riff.js":"../src/riff.js?v=202612052116","../src/sections.js":"../src/sections.js?v=202612052116","../src/spectral.js":"../src/spectral.js?v=202612052116","../src/tab.js":"../src/tab.js?v=202612052116","../src/tuning.js":"../src/tuning.js?v=202612052116","../src/videosync.js":"../src/videosync.js?v=202612052116","../src/wav.js":"../src/wav.js?v=202612052116","../src/yin.js":"../src/yin.js?v=202612052116","./app.js":"./app.js?v=202612052116","./basicpitch.js":"./basicpitch.js?v=202612052116","./follow.js":"./follow.js?v=202612052116","./fretboard.js":"./fretboard.js?v=202612052116","./lesson.js":"./lesson.js?v=202612052116","./play.js":"./play.js?v=202612052116","./playback.js":"./playback.js?v=202612052116","./secondear.js":"./secondear.js?v=202612052116","./single.js":"./single.js?v=202612052116","./songs.js":"./songs.js?v=202612052116","./train.js":"./train.js?v=202612052116","./tune.js":"./tune.js?v=202612052116","./video.js":"./video.js?v=202612052116"}}</script>
+<script type="module" src="lesson.js?v=202612052116"></script>
+</body>
+</html>
