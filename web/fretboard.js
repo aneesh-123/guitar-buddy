@@ -32,7 +32,7 @@ export function describeMiss(played, target) {
  * @param {SVGElement} svg
  * @param {{target?:{string,fret,label?}, played?:{string,fret,label?,state:'ok'|'bad'|'live'}}} s
  */
-export function drawFretboard(svg, { target = null, played = null, marks = [] } = {}) {
+export function drawFretboard(svg, { target = null, played = null, marks = [], ghosts = [] } = {}) {
   const maxFret = Math.max(15, target?.fret ?? 0, played?.fret ?? 0);
   const W = 900, H = 190, left = 46, right = 12, top = 34, bottom = 26;
   const fw = (W - left - right) / maxFret, sh = (H - top - bottom) / 5;
@@ -57,6 +57,11 @@ export function drawFretboard(svg, { target = null, played = null, marks = [] } 
     el('line', { x1: left, x2: W - right, y1: y(s), y2: y(s), class: 'string', 'stroke-width': 0.8 + (s - 1) * 0.35 });
     el('text', { x: 8, y: y(s) + 4, class: 'sname' }, ['e', 'B', 'G', 'D', 'A', 'E'][s - 1]);
   }
+  // the rest of the phrase, faint, with finger numbers (so you see the whole shape)
+  for (const g of ghosts) {
+    el('circle', { cx: x(g.fret), cy: y(g.string), r: 11, class: 'ghost' });
+    if (g.finger) el('text', { x: x(g.fret), y: y(g.string) + 4.5, class: 'gnum' }, String(g.finger));
+  }
   for (const t of target?.also || []) {
     el('circle', { cx: x(t.fret), cy: y(t.string), r: 12, class: 'target' });
     if (t.label) el('text', { x: x(t.fret), y: y(t.string) - 16, class: 'tlabel' }, t.label);
@@ -64,6 +69,7 @@ export function drawFretboard(svg, { target = null, played = null, marks = [] } 
   if (target) {
     el('circle', { cx: x(target.fret), cy: y(target.string), r: 12, class: 'target' });
     if (target.label) el('text', { x: x(target.fret), y: y(target.string) - 16, class: 'tlabel' }, target.label);
+    if (target.finger) el('text', { x: x(target.fret), y: y(target.string) + 5, class: 'tnum' }, String(target.finger));
   }
   // per-string result for a shape: ✓ rang, ✗ didn't
   for (const m of marks) {
