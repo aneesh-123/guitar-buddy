@@ -1,0 +1,233 @@
+// Practice assistant: a tab reader that follows you through a song made of named parts
+// (Intro, Riff 1, ...), keeps score per part, and zooms in on a part or a few bars when you
+// ask for it (by voice) or when it notices a part keeps tripping you up.
+//
+// Pure logic (no DOM) so it can be tested: building the song, parsing what you said,
+// judging a pass through a part, progress, and finding where you are after a jump.
+import { parseTab } from './tab.js';
+import { barNumbers } from './lesson.js';
+
+export const PRACTICE_DEFAULTS = {
+  learnedAfter: 3,     // clean runs in a row before a part counts as learned
+  slipsPerNote: 1 / 14, // leeway: this many slips per note still counts as a clean run (min 1)
+  troubleSlips: 2,     // slips in one pass before it suggests drilling a part
+};
+
+/**
+ * A song as named parts played in an order. Built-in songs without parts get one part per tab line.
+ * @param {{title:string, tab?:string, parts?:Record<string,string>, order?:string[], extra?:string[]}} s
+ * @returns {{title, tabText, notes, bars, sections:Array<{name,start,end,headerLine,firstLine,lastLine}>, partNames:string[]}}
+ */
+export function buildSong(s) {
+  let parts = s.parts, order = s.order;
+  if (!parts) {
+    const blocks = s.tab.replace(/\r/g, '').split(/\n\s*\n/).filter((b) => b.trim());
+    parts = {}; order = [];
+    blocks.forEach((b, i) => { const n = blocks.length > 1 ? `Line ${i + 1}` : 'Song'; parts[n] = b; order.push(n); });
+  }
+  const lines = [];
+  const heads = [];
+  for (const name of order) {
+    heads.push({ name, headerLine: lines.length });
+    lines.push(`[${name}]`);
+    for (const l of parts[name].replace(/\r/g, '').split('\n')) lines.push(l);
+    lines.push('');
+  }
+  const tabText = lines.join('\n');
+  const { notes } = parseTab(tabText);
+  const bars = notes.length ? barNumbers(tabText, notes) : [];
+  const sections = heads.map((h, k) => {
+    const lastLine = k + 1 < heads.length ? heads[k + 1].headerLine - 1 : lines.length - 1;
+    const idx = notes.filter((n) => n.at[0].line > h.headerLine && n.at[0].line <= lastLine).map((n) => n.index);
+    return { name: h.name, start: idx.length ? idx[0] : 0, end: idx.length ? idx[idx.length - 1] + 1 : 0, headerLine: h.headerLine, firstLine: h.headerLine + 1, lastLine };
+  }).filter((x) => x.end > x.start);
+  const partNames = [...new Set(sections.map((x) => x.name))];
+  const extra = (s.extra || []).filter((n) => parts[n] && !partNames.includes(n));
+  return { title: s.title, tabText, notes, bars, sections, partNames, extra, parts };
+}
+
+/** A part on its own (for drilling a part that isn't in the play order, like Chords). */
+export function buildPart(song, name) {
+  return buildSong({ title: name, parts: { [name]: song.parts[name] }, order: [name] });
+}
+
+/** Which section (in play order) a note index is in. */
+export function sectionAt(song, index) {
+  return song.sections.find((x) => index >= x.start && index < x.end) || null;
+}
+
+/** First occurrence of a part, as a note range. */
+export function partRange(song, name) {
+  const x = song.sections.find((s) => s.name === name);
+  return x ? { start: x.start, end: x.end } : null;
+}
+
+/** Note range of bars from..to (inclusive), or null. */
+export function barRange(song, from, to = from) {
+  if (to < from) [from, to] = [to, from];
+  const idx = song.bars.map((b, i) => (b >= from && b <= to ? i : -1)).filter((i) => i >= 0);
+  return idx.length ? { start: idx[0], end: idx[idx.length - 1] + 1 } : null;
+}
+
+// ---------- what you said ----------
+const NUM = { one: 1, won: 1, two: 2, to: 2, too: 2, three: 3, tree: 3, four: 4, for: 4, fore: 4, five: 5, six: 6, sex: 6, seven: 7,
+  eight: 8, ate: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, last: -1 };
+
+function normalise(text) {
+  let t = ' ' + text.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  // speech recognition hears "riff" as all sorts of things
+  t = t.replace(/ (riffs|rift|rifts|rif|reef|reefs|ref|ruff|rough|wrif|rhiff|rith|riff's) /g, ' riff ');
+  t = t.replace(/ (bars|barre|bar's|ba|baa) /g, ' bar ');
+  t = t.replace(/ (practise|practicing|practising) /g, ' practice ');
+  return t;
+}
+const num = (w) => (w == null ? null : /^\d+$/.test(w) ? +w : NUM[w] ?? null);
+
+/**
+ * What a spoken phrase asks for.
+ * @returns {null | {cmd:'zoom', part?:string, bars?:[number,number], that?:boolean}
+ *   | {cmd:'whole'|'top'|'yes'|'no'|'hear'|'slow'|'progress'|'next'|'prev'|'skip'|'again'|'build'|'stop'}}
+ */
+export function parseCommand(text, song) {
+  const t = normalise(text);
+  const has = (re) => re.test(t);
+  // parts by name ("riff 2", "the intro", "chords")
+  const names = [...song.partNames, ...(song.extra || [])];
+  let part = null;
+  const m = / riff (\w+) /.exec(t);
+  if (m) {
+    const k = num(m[1]);
+    const riffs = names.filter((n) => /^riff \d+$/i.test(n));
+    if (k === -1 && riffs.length) part = riffs[riffs.length - 1];
+    else if (k != null) part = names.find((n) => n.toLowerCase() === `riff ${k}`) || null;
+  }
+  if (!part) for (const n of names) {
+    const [, key, k] = /^(.*?)\s*(\d+)?$/.exec(n.toLowerCase());
+    if (!k) { if (t.includes(` ${key} `) || (key === 'chords' && t.includes(' chord '))) { part = n; break; } continue; }
+    const r = new RegExp(` ${key} (\\w+) `).exec(t);
+    if (r && num(r[1]) === +k) { part = n; break; }
+  }
+  const b = / bar (\w+)(?: (?:to|through|and|till|until) (?:bar )?(\w+))? /.exec(t);
+  const bars = b && num(b[1]) > 0 ? [num(b[1]), num(b[2]) > 0 ? num(b[2]) : num(b[1])] : null;
+  // "bar to 5" etc: "to" read as two is fine, it's still a number
+
+  if (has(/ (zoom out|whole song|full song|entire song|whole thing|all of it|the song|back out) /)) return { cmd: 'whole' };
+  if (part || bars) return { cmd: 'zoom', ...(part ? { part } : { bars }) };
+  if (has(/ (that part|this part|that bit|this bit|that one|this one|that riff|this riff|that section|this section|hammer that|hammer this|drill that|drill this|practice that|practice this|work on that|work on this|zoom in) /)) return { cmd: 'zoom', that: true };
+  if (has(/ (from the top|start over|from the beginning|restart) /)) return { cmd: 'top' };
+  if (has(/ (slower|slow it down|slowly|slow down) /)) return { cmd: 'slow' };
+  if (has(/ (play it|hear it|show me|let me hear|how does it go|demo|play that for me|play it for me) /)) return { cmd: 'hear' };
+  if (has(/ (how am i doing|progress|how far|how much|my score|status) /)) return { cmd: 'progress' };
+  if (has(/ (add the part before|add the one before|with the part before|build it up|build up|in context|connect it) /)) return { cmd: 'build' };
+  if (has(/ (next part|next section|next riff|move on) /)) return { cmd: 'next' };
+  if (has(/ (previous part|last part|part before|go back) /)) return { cmd: 'prev' };
+  if (has(/ (i played it|you missed|it missed|skip it|skip that|that was right) /)) return { cmd: 'skip' };
+  if (has(/ (stop|quiet|enough) /)) return { cmd: 'stop' };
+  if (has(/ (again|one more time|retry|redo|once more) /)) return { cmd: 'again' };
+  if (has(/ (yes|yeah|yep|yup|sure|ok|okay|i'm ready|im ready|ready|let's do it|lets do it|let's go|lets go|sounds good|do it) /)) return { cmd: 'yes' };
+  if (has(/ (no|nope|nah|not yet|not really|keep going|keep drilling|not ready) /)) return { cmd: 'no' };
+  return null;
+}
+
+// ---------- judging a pass ----------
+/** Slips per note in [start,end) from TabFollower stats (stats indexed like the follower's expected list). */
+export function slipsIn(stats, start, end, skipped = new Set()) {
+  let slips = 0; const at = [];
+  for (const s of stats) {
+    if (s.index < start || s.index >= end || skipped.has(s.index)) continue;
+    const n = (s.wrong ? s.wrong.length : 0) + (s.partials || 0) + (s.missed ? 1 : 0);
+    if (n) { slips += n; at.push(s.index); }
+  }
+  return { slips, at };
+}
+
+/** Is a pass through `notes` notes with `slips` slips clean enough (with leeway for the mic)? */
+export function isClean(slips, notes, o = PRACTICE_DEFAULTS) {
+  return slips <= Math.max(1, Math.floor(notes * o.slipsPerNote));
+}
+
+// ---------- progress ----------
+export class Progress {
+  /** @param {object|null} saved  from toJSON() */
+  constructor(saved, o = {}) {
+    this.o = { ...PRACTICE_DEFAULTS, ...o };
+    this.parts = (saved && saved.parts) || {};
+    this.days = (saved && saved.days) || {};
+  }
+  part(name) { return (this.parts[name] ||= { streak: 0, best: 0, clean: 0, runs: 0, slips: 0, learned: false }); }
+  _today() { const d = new Date().toISOString().slice(0, 10); return (this.days[d] ||= { runs: 0, clean: 0, learned: [], wholeRuns: 0, minutes: 0 }); }
+  /** Record one pass through a part. Returns {clean, streak, learnedNow}. */
+  record(name, slips, notes) {
+    const p = this.part(name), day = this._today();
+    const clean = isClean(slips, notes, this.o);
+    p.runs++; day.runs++; p.slips += slips;
+    if (clean) { p.clean++; p.streak++; day.clean++; } else p.streak = 0;
+    p.best = Math.max(p.best, p.streak);
+    let learnedNow = false;
+    if (!p.learned && p.streak >= this.o.learnedAfter) { p.learned = true; learnedNow = true; day.learned.push(name); }
+    return { clean, streak: p.streak, learnedNow };
+  }
+  wholeRun() { this._today().wholeRuns++; }
+  /** 0..1 for one part: learned = 1, else best streak so far out of learnedAfter. */
+  level(name) {
+    const p = this.parts[name];
+    if (!p) return 0;
+    return p.learned ? 1 : Math.min(1, p.best / this.o.learnedAfter) * 0.9;
+  }
+  /** 0..1 for the song, weighted by how many notes each part has (first occurrence). */
+  overall(song) {
+    let tot = 0, got = 0;
+    for (const name of song.partNames) {
+      const r = partRange(song, name); const w = r.end - r.start;
+      tot += w; got += w * this.level(name);
+    }
+    return tot ? got / tot : 0;
+  }
+  today() { return this._today(); }
+  toJSON() { return { parts: this.parts, days: this.days }; }
+}
+
+// ---------- where am I? ----------
+/**
+ * After you jump somewhere else in the song, find where: the place whose notes best match the
+ * last few notes heard (in order). Returns the index of the note after the match, or -1.
+ * Prefers the match closest after `near` (songs repeat riffs).
+ * @param {number[]} heard  midi numbers, oldest first
+ */
+export function locate(heard, notes, near = 0, { need = 4, minMatch = 4 } = {}) {
+  const h = heard.slice(-need);
+  if (h.length < need) return -1;
+  const fits = (n, m) => n.midi === m || (n.chord && n.chord.includes(m));
+  const found = [];
+  for (let end = need; end <= notes.length; end++) {
+    let ok = 0;
+    for (let k = 0; k < need; k++) if (fits(notes[end - need + k], h[k])) ok++;
+    if (ok >= minMatch) found.push(end);
+  }
+  if (!found.length) return -1;
+  const dist = (e) => (e >= near ? e - near : notes.length + near - e);
+  return found.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+}
+
+/** The few bars around the notes that slipped most in a pass ("that part"). */
+export function troubleBars(song, slipAt) {
+  if (!slipAt.length) return null;
+  const count = new Map();
+  for (const i of slipAt) { const b = song.bars[i]; count.set(b, (count.get(b) || 0) + 1); }
+  const worst = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+  const next = count.has(worst + 1) ? worst + 1 : worst;
+  return [worst, next];
+}
+
+/** Base64url <-> song JSON, for links that carry a song (practice.html#add=...). */
+export function encodeSong(song) {
+  const s = JSON.stringify(song);
+  const b = typeof Buffer !== 'undefined' ? Buffer.from(s, 'utf8').toString('base64') : btoa(unescape(encodeURIComponent(s)));
+  return b.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+export function decodeSong(code) {
+  const b = code.replace(/-/g, '+').replace(/_/g, '/');
+  const s = typeof Buffer !== 'undefined' ? Buffer.from(b, 'base64').toString('utf8') : decodeURIComponent(escape(atob(b)));
+  return JSON.parse(s);
+}
