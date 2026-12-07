@@ -97,3 +97,8 @@ test('songs travel in a link', () => {
   assert.deepEqual(decodeSong(encodeSong(DEF)), DEF);
   assert.match(encodeSong({ title: 'Gerudo Valley – x' }), /^[A-Za-z0-9_-]+$/);
 });
+
+test('when zoomed in, a match inside the zoomed bit wins over the nearest one', () => {
+  const heard = song.notes.slice(3, 7).map((n) => n.midi);
+  assert.equal(locate(heard, song.notes, 12, { prefer: { start: 3, end: 9 } }), 7);
+});
