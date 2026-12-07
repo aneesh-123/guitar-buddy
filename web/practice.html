@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="version" content="202612070203">
+<meta name="version" content="202612070807">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guitar Buddy · Practice</title>
 <style>
@@ -27,13 +27,21 @@
   #parts button.extra { border-style:dashed; }
   .dots { display:inline-flex; gap:3px; } .dots b { width:9px; height:9px; border-radius:50%; border:1.5px solid var(--ok); display:inline-block; } .dots b.full { background:var(--ok); }
   .learned { color:var(--ok); font-weight:700; }
-  #say { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:0 0 8px; min-height:58px; }
-  #say.ask { background:var(--warnbg); border-color:var(--warn); }
-  #say.win { background:var(--okbg); border-color:var(--ok); }
-  #say1 { font-size:18px; font-weight:700; } #say2 { margin-top:2px; } #say2:empty { display:none; }
-  #answers button { margin-top:8px; }
-  #voice { font-size:14px; min-height:20px; margin:0 0 6px; color:var(--muted); }
-  #voice b { color:var(--fg); }
+  #talk { border:1px solid var(--line); border-radius:12px; margin:0 0 10px; background:var(--panel); }
+  #talkHead { font-size:13px; color:var(--muted); padding:6px 12px; border-bottom:1px solid var(--line); }
+  #talkHead .on { color:var(--ok); font-weight:700; }
+  #log { max-height:210px; overflow-y:auto; padding:6px 12px; display:flex; flex-direction:column; gap:6px; }
+  #log:empty::before { content:'Your conversation with Buddy shows up here.'; color:var(--muted); font-size:14px; }
+  .msg { max-width:85%; padding:6px 11px; border-radius:12px; font-size:15px; }
+  .msg .who { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); display:block; }
+  .msg.you { align-self:flex-end; background:var(--curbg); color:var(--fg); border-bottom-right-radius:3px; }
+  .msg.bud { align-self:flex-start; background:var(--bg); border:1px solid var(--line); border-bottom-left-radius:3px; }
+  .msg.bud.ask { border-color:var(--warn); background:var(--warnbg); }
+  .msg.bud.win { border-color:var(--ok); background:var(--okbg); }
+  .msg .sub { color:var(--muted); font-size:14px; }
+  .msg button { margin-top:6px; padding:4px 11px; font-size:14px; }
+  .msg.answered button { display:none; }
+  #hearing { font-size:14px; color:var(--muted); padding:4px 12px 8px; min-height:26px; font-style:italic; }
   #mode { font-size:14px; margin:0 0 4px; }
   #tab { font:16px/1.3 ui-monospace, Menlo, Consolas, monospace; overflow-x:auto; padding:6px 0; margin:0; }
   #tab.zoom { font-size:21px; }
@@ -61,8 +69,11 @@
 <div id="overall"><span id="overallText">0% learned</span><div class="bar"><div id="overallFill"></div></div><span id="today" class="muted"></span></div>
 <div id="parts"></div>
 
-<div id="say"><div id="say1"></div><div id="say2"></div><div id="answers"></div></div>
-<div id="voice"></div>
+<div id="talk">
+  <div id="talkHead"><span id="voiceState">🎙 Voice: off until you press Start</span></div>
+  <div id="log"></div>
+  <div id="hearing"></div>
+</div>
 <div id="mode"></div>
 <pre id="tab"></pre>
 
@@ -79,7 +90,7 @@
   <code>whole song</code> <code>from the top</code> <code>play it</code> <code>slower</code> <code>how am I doing?</code>
   <code>yes</code> / <code>no</code> <code>next part</code> <code>add the part before</code>. Or click a part above.
 </div>
-<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612070203","../src/compare.js":"../src/compare.js?v=202612070203","../src/detector.js":"../src/detector.js?v=202612070203","../src/fft.js":"../src/fft.js?v=202612070203","../src/follow.js":"../src/follow.js?v=202612070203","../src/index.js":"../src/index.js?v=202612070203","../src/lesson.js":"../src/lesson.js?v=202612070203","../src/notes.js":"../src/notes.js?v=202612070203","../src/practice.js":"../src/practice.js?v=202612070203","../src/riff.js":"../src/riff.js?v=202612070203","../src/sections.js":"../src/sections.js?v=202612070203","../src/spectral.js":"../src/spectral.js?v=202612070203","../src/tab.js":"../src/tab.js?v=202612070203","../src/tuning.js":"../src/tuning.js?v=202612070203","../src/videosync.js":"../src/videosync.js?v=202612070203","../src/wav.js":"../src/wav.js?v=202612070203","../src/yin.js":"../src/yin.js?v=202612070203","./app.js":"./app.js?v=202612070203","./basicpitch.js":"./basicpitch.js?v=202612070203","./follow.js":"./follow.js?v=202612070203","./fretboard.js":"./fretboard.js?v=202612070203","./lesson.js":"./lesson.js?v=202612070203","./play.js":"./play.js?v=202612070203","./playback.js":"./playback.js?v=202612070203","./practice.js":"./practice.js?v=202612070203","./secondear.js":"./secondear.js?v=202612070203","./single.js":"./single.js?v=202612070203","./songs.js":"./songs.js?v=202612070203","./train.js":"./train.js?v=202612070203","./tune.js":"./tune.js?v=202612070203","./video.js":"./video.js?v=202612070203","./voice.js":"./voice.js?v=202612070203"}}</script>
-<script type="module" src="practice.js?v=202612070203"></script>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612070807","../src/compare.js":"../src/compare.js?v=202612070807","../src/detector.js":"../src/detector.js?v=202612070807","../src/fft.js":"../src/fft.js?v=202612070807","../src/follow.js":"../src/follow.js?v=202612070807","../src/index.js":"../src/index.js?v=202612070807","../src/lesson.js":"../src/lesson.js?v=202612070807","../src/notes.js":"../src/notes.js?v=202612070807","../src/practice.js":"../src/practice.js?v=202612070807","../src/riff.js":"../src/riff.js?v=202612070807","../src/sections.js":"../src/sections.js?v=202612070807","../src/spectral.js":"../src/spectral.js?v=202612070807","../src/tab.js":"../src/tab.js?v=202612070807","../src/tuning.js":"../src/tuning.js?v=202612070807","../src/videosync.js":"../src/videosync.js?v=202612070807","../src/wav.js":"../src/wav.js?v=202612070807","../src/yin.js":"../src/yin.js?v=202612070807","./app.js":"./app.js?v=202612070807","./basicpitch.js":"./basicpitch.js?v=202612070807","./follow.js":"./follow.js?v=202612070807","./fretboard.js":"./fretboard.js?v=202612070807","./lesson.js":"./lesson.js?v=202612070807","./play.js":"./play.js?v=202612070807","./playback.js":"./playback.js?v=202612070807","./practice.js":"./practice.js?v=202612070807","./secondear.js":"./secondear.js?v=202612070807","./single.js":"./single.js?v=202612070807","./songs.js":"./songs.js?v=202612070807","./train.js":"./train.js?v=202612070807","./tune.js":"./tune.js?v=202612070807","./video.js":"./video.js?v=202612070807","./voice.js":"./voice.js?v=202612070807"}}</script>
+<script type="module" src="practice.js?v=202612070807"></script>
 </body>
 </html>

@@ -192,10 +192,10 @@ export class Progress {
 /**
  * After you jump somewhere else in the song, find where: the place whose notes best match the
  * last few notes heard (in order). Returns the index of the note after the match, or -1.
- * Prefers the match closest after `near` (songs repeat riffs).
+ * Prefers a match inside `prefer` {start,end} (the zoomed-in bit), then the one closest after `near` (songs repeat riffs).
  * @param {number[]} heard  midi numbers, oldest first
  */
-export function locate(heard, notes, near = 0, { need = 4, minMatch = 4 } = {}) {
+export function locate(heard, notes, near = 0, { need = 4, minMatch = 4, prefer = null } = {}) {
   const h = heard.slice(-need);
   if (h.length < need) return -1;
   const fits = (n, m) => n.midi === m || (n.chord && n.chord.includes(m));
@@ -206,6 +206,9 @@ export function locate(heard, notes, near = 0, { need = 4, minMatch = 4 } = {}) 
     if (ok >= minMatch) found.push(end);
   }
   if (!found.length) return -1;
+  // a match inside the bit you're focused on wins (you probably went back to it)
+  const inside = prefer ? found.filter((e) => e > prefer.start && e <= prefer.end) : [];
+  if (inside.length) return inside[0];
   const dist = (e) => (e >= near ? e - near : notes.length + near - e);
   return found.reduce((a, b) => (dist(b) < dist(a) ? b : a));
 }
