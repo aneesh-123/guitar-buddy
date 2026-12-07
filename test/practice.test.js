@@ -1,0 +1,99 @@
+// Practice assistant: song parts, what you said, judging passes, progress, finding you after a jump.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildSong, buildPart, sectionAt, partRange, barRange, parseCommand, slipsIn, isClean, Progress, locate, troubleBars, encodeSong, decodeSong } from '../src/practice.js';
+import { SONGS } from '../web/songs.js';
+
+// a small made-up song in the parts format (not a real tab)
+const DEF = {
+  title: 'Test song',
+  parts: {
+    Intro: 'e|-0-1-3-|\nB|-------|\nG|-------|\nD|-------|\nA|-------|\nE|-------|',
+    'Riff 1': 'e|-------|-------|\nB|-1-3-1-|-0-1-0-|\nG|-------|-------|\nD|-------|-------|\nA|-------|-------|\nE|-------|-------|',
+    'Riff 2': 'e|-----------|\nB|-----------|\nG|-0h2p0-2-4-|\nD|-----------|\nA|-----------|\nE|-----------|',
+    Chords: 'e|-0-0-|\nB|-1-1-|\nG|-0-0-|\nD|-----|\nA|-----|\nE|-----|',
+  },
+  order: ['Intro', 'Riff 1', 'Riff 2', 'Riff 1'],
+  extra: ['Chords'],
+};
+const song = buildSong(DEF);
+
+test('parts in play order become note ranges, repeats included, bars counted across the song', () => {
+  assert.equal(song.notes.length, 3 + 6 + 5 + 6);
+  assert.deepEqual(song.sections.map((s) => [s.name, s.start, s.end]), [['Intro', 0, 3], ['Riff 1', 3, 9], ['Riff 2', 9, 14], ['Riff 1', 14, 20]]);
+  assert.deepEqual(song.partNames, ['Intro', 'Riff 1', 'Riff 2']);
+  assert.deepEqual(song.extra, ['Chords']);
+  assert.equal(sectionAt(song, 15).name, 'Riff 1');
+  assert.deepEqual(partRange(song, 'Riff 1'), { start: 3, end: 9 });
+  assert.deepEqual([song.bars[0], song.bars[3], song.bars[6], song.bars[9], song.bars[19]], [1, 2, 3, 4, 6]);
+  assert.deepEqual(barRange(song, 2, 3), { start: 3, end: 9 });
+  assert.equal(buildPart(song, 'Chords').notes.length, 2);
+  assert.equal(song.notes[10].technique, 'legato');
+});
+
+test('built-in songs without parts get one part per tab line', () => {
+  const ode = buildSong(SONGS.find((s) => /ode to joy/i.test(s.title)));
+  assert.deepEqual(ode.partNames, ['Line 1', 'Line 2']);
+  assert.equal(ode.notes.length, 30);
+});
+
+test('understands what you say, including the usual mishearings', () => {
+  const c = (t) => parseCommand(t, song);
+  assert.deepEqual(c('okay zoom in on riff two'), { cmd: 'zoom', part: 'Riff 2' });
+  assert.deepEqual(c('let\'s practice rift 1'), { cmd: 'zoom', part: 'Riff 1' });
+  assert.deepEqual(c('can we do the intro'), { cmd: 'zoom', part: 'Intro' });
+  assert.deepEqual(c('the chords'), { cmd: 'zoom', part: 'Chords' });
+  assert.deepEqual(c('practice bars 2 to 3'), { cmd: 'zoom', bars: [2, 3] });
+  assert.deepEqual(c('just bar five'), { cmd: 'zoom', bars: [5, 5] });
+  assert.deepEqual(c('let\'s hammer that in'), { cmd: 'zoom', that: true });
+  assert.equal(c('zoom out').cmd, 'whole');
+  assert.equal(c('let\'s try the whole song').cmd, 'whole');
+  assert.equal(c('from the top').cmd, 'top');
+  assert.equal(c('play it for me').cmd, 'hear');
+  assert.equal(c('slow it down').cmd, 'slow');
+  assert.equal(c('how am I doing').cmd, 'progress');
+  assert.equal(c('yeah I think I\'m ready').cmd, 'yes');
+  assert.equal(c('not yet').cmd, 'no');
+  assert.equal(c('add the part before').cmd, 'build');
+  assert.equal(c('uh what was that'), null);
+});
+
+test('a pass is clean with a little leeway for the mic', () => {
+  const stats = [{ index: 3, wrong: [], missed: false }, { index: 4, wrong: [60], missed: false }, { index: 5, wrong: [], missed: true }, { index: 6, wrong: [61], missed: false }];
+  assert.deepEqual(slipsIn(stats, 3, 7), { slips: 3, at: [4, 5, 6] });
+  assert.equal(slipsIn(stats, 3, 7, new Set([5])).slips, 2);
+  assert.equal(isClean(1, 6), true);
+  assert.equal(isClean(2, 6), false);
+  assert.equal(isClean(2, 36), true);
+});
+
+test('a part is learned after 3 clean passes in a row; progress is saved and weighted by notes', () => {
+  const p = new Progress(null);
+  p.record('Intro', 0, 3); p.record('Intro', 3, 3);
+  assert.equal(p.parts.Intro.streak, 0);
+  p.record('Intro', 0, 3); p.record('Intro', 1, 3);
+  const r = p.record('Intro', 0, 3);
+  assert.equal(r.learnedNow, true);
+  p.record('Riff 1', 0, 6);
+  const q = new Progress(JSON.parse(JSON.stringify(p)));
+  assert.equal(q.parts.Intro.learned, true);
+  // Intro (3 notes) learned, Riff 1 (6) 1/3 of the way (x0.9), Riff 2 (5) nothing
+  assert.ok(Math.abs(q.overall(song) - (3 + 6 * 0.3) / 14) < 1e-9);
+});
+
+test('finds where you are after jumping, preferring the next repeat', () => {
+  const heard = song.notes.slice(3, 7).map((n) => n.midi); // first notes of Riff 1
+  assert.equal(locate(heard, song.notes, 0), 7);
+  assert.equal(locate(heard, song.notes, 12), 18); // the second Riff 1
+  assert.equal(locate([40, 41, 42, 43], song.notes, 0), -1);
+});
+
+test('"that part" = the bars where the slips were', () => {
+  assert.deepEqual(troubleBars(song, [6, 7, 8, 9]), [3, 4]);
+  assert.equal(troubleBars(song, []), null);
+});
+
+test('songs travel in a link', () => {
+  assert.deepEqual(decodeSong(encodeSong(DEF)), DEF);
+  assert.match(encodeSong({ title: 'Gerudo Valley – x' }), /^[A-Za-z0-9_-]+$/);
+});

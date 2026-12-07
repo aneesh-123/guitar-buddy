@@ -58,3 +58,27 @@ export const SAY = {
   practise: / (practi[cs]e|work on it|loop it|let's fix it) /,
   back: / (back|full song|whole song) /,
 };
+
+/**
+ * Free-form listening: calls onText(transcript) for each finished phrase, so a page can
+ * understand whole requests ("zoom in on riff 2") instead of pressing buttons.
+ * @returns {{stop:()=>void}|null}  null where the browser has no speech recognition
+ */
+export function listen(onText, o = {}) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  const rec = new SR();
+  rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-US'; rec.maxAlternatives = 3;
+  let on = true;
+  rec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (o.onInterim && !r.isFinal) o.onInterim(r[0].transcript);
+      if (r.isFinal) onText(r[0].transcript, [...r].map((a) => a.transcript));
+    }
+  };
+  rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { on = false; if (o.onBlocked) o.onBlocked(); } };
+  rec.onend = () => { if (on) setTimeout(() => { try { rec.start(); } catch { /* already running */ } }, 250); };
+  try { rec.start(); } catch { return null; }
+  return { stop() { on = false; rec.stop(); } };
+}

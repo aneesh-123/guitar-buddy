@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="version" content="202612070203">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guitar Buddy · Practice</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --ok:#0a7d32; --okbg:#dff3e6; --cur:#1a5fd0; --curbg:#dce8ff; --warn:#c26a00; --warnbg:#ffe7c2; --panel:#f6f6f6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --ok:#5fd38a; --okbg:#173823; --cur:#8ab4ff; --curbg:#1d3357; --warn:#ffb454; --warnbg:#5a3d10; --panel:#1f1f1f; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif; margin:0 auto; max-width:1000px; padding:16px; }
+  h1 { font-size:21px; margin:0; }
+  a { color:var(--cur); }
+  .muted { color:var(--muted); }
+  button, select { font:inherit; padding:6px 13px; margin:2px 6px 2px 0; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--cur); border-color:var(--cur); color:#fff; font-weight:700; }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:10px; }
+  header .grow { flex:1; }
+  #meter { display:inline-block; width:80px; height:8px; background:var(--line); border-radius:4px; overflow:hidden; } #meterFill { height:8px; width:0; background:var(--ok); }
+  #overall { display:flex; align-items:center; gap:10px; margin:4px 0 8px; font-size:14px; }
+  #overall .bar { flex:1; height:10px; background:var(--line); border-radius:5px; overflow:hidden; } #overallFill { height:10px; background:var(--ok); width:0; transition:width .4s; }
+  #parts { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+  #parts button { margin:0; display:flex; align-items:center; gap:8px; }
+  #parts button.on { border-color:var(--cur); background:var(--curbg); color:var(--cur); font-weight:700; }
+  #parts button.here { outline:2px solid var(--cur); }
+  #parts button.extra { border-style:dashed; }
+  .dots { display:inline-flex; gap:3px; } .dots b { width:9px; height:9px; border-radius:50%; border:1.5px solid var(--ok); display:inline-block; } .dots b.full { background:var(--ok); }
+  .learned { color:var(--ok); font-weight:700; }
+  #say { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:0 0 8px; min-height:58px; }
+  #say.ask { background:var(--warnbg); border-color:var(--warn); }
+  #say.win { background:var(--okbg); border-color:var(--ok); }
+  #say1 { font-size:18px; font-weight:700; } #say2 { margin-top:2px; } #say2:empty { display:none; }
+  #answers button { margin-top:8px; }
+  #voice { font-size:14px; min-height:20px; margin:0 0 6px; color:var(--muted); }
+  #voice b { color:var(--fg); }
+  #mode { font-size:14px; margin:0 0 4px; }
+  #tab { font:16px/1.3 ui-monospace, Menlo, Consolas, monospace; overflow-x:auto; padding:6px 0; margin:0; }
+  #tab.zoom { font-size:21px; }
+  #tab .head { color:var(--fg); font-weight:700; font-family:system-ui, sans-serif; font-size:15px; }
+  #tab .barno { color:var(--muted); font-family:system-ui, sans-serif; font-size:12px; }
+  #tab span.n.done { color:var(--ok); }
+  #tab span.n.slip { text-decoration:underline dotted var(--warn); text-underline-offset:3px; }
+  #tab span.n.cur { background:var(--curbg); color:var(--cur); font-weight:700; outline:2px solid var(--cur); border-radius:3px; }
+  #tab span.n.playing { background:var(--ok); color:var(--bg); border-radius:3px; }
+  #tab .out { opacity:.35; }
+  #tools { margin-top:10px; font-size:14px; }
+  #help { font-size:13px; color:var(--muted); margin-top:10px; line-height:1.7; }
+  #help code { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:0 6px; font-family:inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guitar Buddy · Practice</h1>
+  <span class="grow"></span>
+  <select id="song" aria-label="Song"></select>
+  <button id="start" class="primary">🎙 Start listening</button>
+  <span id="meter" title="Mic level"><div id="meterFill"></div></span>
+</header>
+
+<div id="overall"><span id="overallText">0% learned</span><div class="bar"><div id="overallFill"></div></div><span id="today" class="muted"></span></div>
+<div id="parts"></div>
+
+<div id="say"><div id="say1"></div><div id="say2"></div><div id="answers"></div></div>
+<div id="voice"></div>
+<div id="mode"></div>
+<pre id="tab"></pre>
+
+<div id="tools">
+  <button id="whole">Whole song</button>
+  <button id="hear">▶ Play it</button>
+  <button id="slow">▶ Slower</button>
+  <button id="top">From the top</button>
+  <button id="skip" title="You played it right and it didn't notice">It missed my note</button>
+  <a href="play.html" class="muted">Free play</a> · <span id="ver" class="muted"></span>
+</div>
+<div id="help">
+  Just play. Say things like <code>zoom in on riff 2</code> <code>practise bars 5 to 8</code> <code>that part</code>
+  <code>whole song</code> <code>from the top</code> <code>play it</code> <code>slower</code> <code>how am I doing?</code>
+  <code>yes</code> / <code>no</code> <code>next part</code> <code>add the part before</code>. Or click a part above.
+</div>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612070203","../src/compare.js":"../src/compare.js?v=202612070203","../src/detector.js":"../src/detector.js?v=202612070203","../src/fft.js":"../src/fft.js?v=202612070203","../src/follow.js":"../src/follow.js?v=202612070203","../src/index.js":"../src/index.js?v=202612070203","../src/lesson.js":"../src/lesson.js?v=202612070203","../src/notes.js":"../src/notes.js?v=202612070203","../src/practice.js":"../src/practice.js?v=202612070203","../src/riff.js":"../src/riff.js?v=202612070203","../src/sections.js":"../src/sections.js?v=202612070203","../src/spectral.js":"../src/spectral.js?v=202612070203","../src/tab.js":"../src/tab.js?v=202612070203","../src/tuning.js":"../src/tuning.js?v=202612070203","../src/videosync.js":"../src/videosync.js?v=202612070203","../src/wav.js":"../src/wav.js?v=202612070203","../src/yin.js":"../src/yin.js?v=202612070203","./app.js":"./app.js?v=202612070203","./basicpitch.js":"./basicpitch.js?v=202612070203","./follow.js":"./follow.js?v=202612070203","./fretboard.js":"./fretboard.js?v=202612070203","./lesson.js":"./lesson.js?v=202612070203","./play.js":"./play.js?v=202612070203","./playback.js":"./playback.js?v=202612070203","./practice.js":"./practice.js?v=202612070203","./secondear.js":"./secondear.js?v=202612070203","./single.js":"./single.js?v=202612070203","./songs.js":"./songs.js?v=202612070203","./train.js":"./train.js?v=202612070203","./tune.js":"./tune.js?v=202612070203","./video.js":"./video.js?v=202612070203","./voice.js":"./voice.js?v=202612070203"}}</script>
+<script type="module" src="practice.js?v=202612070203"></script>
+</body>
+</html>
