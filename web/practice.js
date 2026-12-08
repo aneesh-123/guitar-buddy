@@ -167,10 +167,12 @@ function renderMode() {
   const at = listening ? curAbs() : -1;
   const where = onSong() && at >= 0 ? sectionAt(song, at) : null;
   const bar = at >= 0 ? view.bars[at] : null;
-  $('mode').innerHTML = (zoomed() ? `Zoomed in on <b>${scope.label}</b> · ` : '') +
-    (where ? `you’re in <b>${where.name}</b>` : '') + (bar ? ` · bar ${bar}` : '') +
-    (zoomed() && focus.passes ? ` · clean passes in a row: <b>${focus.clean}</b>` : '') +
-    (view.bpm ? ` <span class="muted">· ♩ ${Math.round(view.bpm)} bpm</span>` : '');
+  $('mode').innerHTML = [
+    zoomed() ? `Zoomed in on <b>${scope.label}</b>` : '',
+    where ? `you’re in <b>${where.name}</b>` : '', bar ? `bar ${bar}` : '',
+    zoomed() && focus.passes ? `clean passes in a row: <b>${focus.clean}</b>` : '',
+    view.bpm ? `<span class="muted">♩ ${Math.round(view.bpm)} bpm</span>` : '',
+  ].filter(Boolean).join(' · ');
 }
 
 function renderParts() {
