@@ -8,6 +8,7 @@ import { buildSong, buildPart, sectionAt, partRange, barRange, parseCommand, sli
   Progress, locate, troubleBars, decodeSong, PRACTICE_DEFAULTS, timingIn } from '../src/practice.js';
 import { timingWords } from '../src/rhythm.js';
 import { SONGS } from './songs.js';
+import { RHYTHMS } from './rhythms.js';
 import { playNotes } from './playback.js';
 import { listen } from './voice.js';
 
@@ -32,7 +33,7 @@ if (location.hash.startsWith('#add=')) {
     history.replaceState(null, '', `?song=${encodeURIComponent(def.title)}`);
   } catch (e) { console.warn('could not read the song in the link', e); }
 }
-const DEFS = [...installed(), ...SONGS];
+const DEFS = [...installed(), ...SONGS].map((s) => (s.rhythm || !RHYTHMS[s.title] ? s : { ...s, rhythm: RHYTHMS[s.title] }));
 DEFS.forEach((s, i) => $('song').add(new Option(s.title, i)));
 const qs = new URLSearchParams(location.search);
 $('song').value = Math.max(0, DEFS.findIndex((s) => s.title === qs.get('song')));
