@@ -6,6 +6,7 @@
 // judging a pass through a part, progress, and finding where you are after a jump.
 import { parseTab } from './tab.js';
 import { barNumbers } from './lesson.js';
+import { songBeats, judgeTiming } from './rhythm.js';
 
 export const PRACTICE_DEFAULTS = {
   learnedAfter: 3,     // clean runs in a row before a part counts as learned
@@ -43,12 +44,16 @@ export function buildSong(s) {
   }).filter((x) => x.end > x.start);
   const partNames = [...new Set(sections.map((x) => x.name))];
   const extra = (s.extra || []).filter((n) => parts[n] && !partNames.includes(n));
-  return { title: s.title, tabText, notes, bars, sections, partNames, extra, parts };
+  const song = { title: s.title, tabText, notes, bars, sections, partNames, extra, parts };
+  // rhythm (tools/rhythm-from-audio.js): the beat each note falls on, and the song's tempo
+  const sb = s.rhythm ? songBeats(song, s.rhythm) : null;
+  if (sb) Object.assign(song, { rhythm: s.rhythm, bpm: s.rhythm.bpm, beatAt: sb.at, totalBeats: sb.total });
+  return song;
 }
 
 /** A part on its own (for drilling a part that isn't in the play order, like Chords). */
 export function buildPart(song, name) {
-  return buildSong({ title: name, parts: { [name]: song.parts[name] }, order: [name] });
+  return buildSong({ title: name, parts: { [name]: song.parts[name] }, order: [name], ...(song.rhythm && song.rhythm.parts[name] ? { rhythm: song.rhythm } : {}) });
 }
 
 /** Which section (in play order) a note index is in. */
@@ -87,7 +92,7 @@ const num = (w) => (w == null ? null : /^\d+$/.test(w) ? +w : NUM[w] ?? null);
 /**
  * What a spoken phrase asks for.
  * @returns {null | {cmd:'zoom', part?:string, bars?:[number,number], that?:boolean}
- *   | {cmd:'whole'|'top'|'yes'|'no'|'hear'|'slow'|'progress'|'next'|'prev'|'skip'|'again'|'build'|'stop'}}
+ *   | {cmd:'whole'|'top'|'yes'|'no'|'hear'|'slow'|'progress'|'timing'|'next'|'prev'|'skip'|'again'|'build'|'stop'}}
  */
 export function parseCommand(text, song) {
   const t = normalise(text);
@@ -118,6 +123,7 @@ export function parseCommand(text, song) {
   if (has(/ (from the top|start over|from the beginning|restart) /)) return { cmd: 'top' };
   if (has(/ (slower|slow it down|slowly|slow down) /)) return { cmd: 'slow' };
   if (has(/ (play it|hear it|show me|let me hear|how does it go|demo|play that for me|play it for me) /)) return { cmd: 'hear' };
+  if (has(/ (how's my timing|hows my timing|how is my timing|my timing|my rhythm|how's my rhythm|on beat|on the beat|in time|my tempo|am i rushing|am i dragging|timing) /)) return { cmd: 'timing' };
   if (has(/ (how am i doing|progress|how far|how much|my score|status) /)) return { cmd: 'progress' };
   if (has(/ (add the part before|add the one before|with the part before|build it up|build up|in context|connect it) /)) return { cmd: 'build' };
   if (has(/ (next part|next section|next riff|move on) /)) return { cmd: 'next' };
@@ -140,6 +146,22 @@ export function slipsIn(stats, start, end, skipped = new Set()) {
     if (n) { slips += n; at.push(s.index); }
   }
   return { slips, at };
+}
+
+/**
+ * Timing of one pass through notes [start,end) of `view` (a built song with rhythm), from the follower's
+ * hit times. Hammer-ons/pull-offs are left out (heard late), and so are notes it guessed after you jumped.
+ */
+export function timingIn(view, stats, start, end, skipped = new Set()) {
+  if (!view.beatAt) return null;
+  const pts = [];
+  for (let i = start; i < end; i++) {
+    const st = stats[i], n = view.notes[i];
+    if (!st || st.hitTime == null || st.located || st.missed || skipped.has(i)) continue;
+    if (n.technique === 'legato') continue;
+    pts.push({ beat: view.beatAt[i], time: st.hitTime, bar: view.bars[i] });
+  }
+  return judgeTiming(pts, { songBpm: view.bpm });
 }
 
 /** Is a pass through `notes` notes with `slips` slips clean enough (with leeway for the mic)? */

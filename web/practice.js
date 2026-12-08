@@ -5,7 +5,8 @@
 // Everything said either way shows in the conversation panel (no spoken replies).
 import { TabFollower, TuningEstimator } from '../src/index.js';
 import { buildSong, buildPart, sectionAt, partRange, barRange, parseCommand, slipsIn, isClean,
-  Progress, locate, troubleBars, decodeSong, PRACTICE_DEFAULTS } from '../src/practice.js';
+  Progress, locate, troubleBars, decodeSong, PRACTICE_DEFAULTS, timingIn } from '../src/practice.js';
+import { timingWords } from '../src/rhythm.js';
 import { SONGS } from './songs.js';
 import { playNotes } from './playback.js';
 import { listen } from './voice.js';
@@ -53,6 +54,7 @@ let pendingNudge = null; // part to bring up at the next pause
 let lastSlipAt = [];
 let question = null;     // {el, yes, no}
 let playback = null, playingIdx = -1;
+let timing = new Map();   // part -> how the timing went on its last pass (null = couldn't tell)
 
 const key = () => 'gb-practice:' + song.title;
 function save() { localStorage.setItem(key(), JSON.stringify(progress)); }
@@ -64,7 +66,7 @@ function loadSong(i) {
   song = buildSong(def);
   let saved = null; try { saved = JSON.parse(localStorage.getItem('gb-practice:' + def.title)); } catch { /* fresh */ }
   progress = new Progress(saved);
-  recent = new Map(); nudged = new Map(); pendingNudge = null;
+  recent = new Map(); nudged = new Map(); pendingNudge = null; timing = new Map(); $('rhythm').textContent = '';
   $('log').innerHTML = '';
   view = song;
   scope = { kind: 'whole', start: 0, end: song.notes.length, label: 'Whole song' };
@@ -165,9 +167,12 @@ function renderMode() {
   const at = listening ? curAbs() : -1;
   const where = onSong() && at >= 0 ? sectionAt(song, at) : null;
   const bar = at >= 0 ? view.bars[at] : null;
-  $('mode').innerHTML = (zoomed() ? `Zoomed in on <b>${scope.label}</b> · ` : '') +
-    (where ? `you’re in <b>${where.name}</b>` : '') + (bar ? ` · bar ${bar}` : '') +
-    (zoomed() && focus.passes ? ` · clean passes in a row: <b>${focus.clean}</b>` : '');
+  $('mode').innerHTML = [
+    zoomed() ? `Zoomed in on <b>${scope.label}</b>` : '',
+    where ? `you’re in <b>${where.name}</b>` : '', bar ? `bar ${bar}` : '',
+    zoomed() && focus.passes ? `clean passes in a row: <b>${focus.clean}</b>` : '',
+    view.bpm ? `<span class="muted">♩ ${Math.round(view.bpm)} bpm</span>` : '',
+  ].filter(Boolean).join(' · ');
 }
 
 function renderParts() {
@@ -228,7 +233,7 @@ function renderTab() {
   });
   $('tab').className = zoomed() ? 'zoom' : '';
   $('tab').innerHTML = out.join('\n');
-  const el = $('tab').querySelector('.cur');
+  const el = $('tab').querySelector('.cur') || $('tab').querySelector('.playing');
   if (el && !zoomed()) { const r = el.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
 }
 
@@ -256,6 +261,7 @@ function sectionPassed(sec, fromStart) {
   const { slips, at } = slipsIn(follower.stats, sec.start, sec.end, skipped);
   if (at.length) lastSlipAt = at;
   if (!fromStart) return; // you jumped in part-way: doesn't count either way
+  noteTiming(sec.name, timingIn(song, follower.stats, sec.start, sec.end, skipped));
   const r = progress.record(sec.name, slips, sec.end - sec.start);
   save();
   const list = recent.get(sec.name) || [];
@@ -274,10 +280,21 @@ function focusPassed() {
   const clean = isClean(slips, scope.end - scope.start);
   focus.passes++;
   if (clean) { focus.clean++; focus.rough = 0; } else { focus.clean = 0; focus.rough++; }
-  if (clean) bud(`✓ Clean pass through ${scope.label}${focus.clean > 1 ? ` (${focus.clean} in a row)` : ''}.`, focus.clean === 3 ? 'That looks solid. Play on whenever you want.' : '', 'win');
+  const tm = timingIn(view, follower.stats, scope.start, scope.end, skipped);
+  noteTiming(scope.label, tm);
+  const tw = tm ? `Timing: ${timingWords(tm)}.` : '';
+  if (clean) bud(`✓ Clean pass through ${scope.label}${focus.clean > 1 ? ` (${focus.clean} in a row)` : ''}.`, [focus.clean === 3 ? 'That looks solid. Play on whenever you want.' : '', tw].filter(Boolean).join(' '), 'win');
+  else if (tw && focus.rough !== 2) bud(`Pass through ${scope.label}: a couple of shaky notes (dotted).`, tw);
   else if (focus.rough === 2) ask(`${scope.label} is still a bit shaky.`, 'Want to hear it slowly?', () => hear(true), () => bud('OK. It’s up to you.'), 'Play it slowly', 'No thanks');
   else bud(`Pass through ${scope.label}: a couple of shaky notes (dotted).`);
   if (!onSong()) { follower.restart(0); skipped = new Set(); }
+}
+
+/** Timing of the last pass: a quiet line under the tab, never a message on its own (you asked for loose). */
+function noteTiming(label, tm) {
+  if (!tm) return;
+  timing.set(label, tm);
+  $('rhythm').innerHTML = `🥁 Timing in <b>${label}</b>: ${timingWords(tm)}`;
 }
 
 function onFollow(ev) {
@@ -325,7 +342,7 @@ function findMe() {
   const near = (start) => start >= k - 8 && start <= k - 4;
   const sec = onSong() ? sectionAt(song, k - 4) : null;
   const s0 = sec && near(sec.start) ? sec.start : zoomed() && near(scope.start) ? scope.start : k - 4;
-  for (let i = Math.max(0, s0); i < k; i++) Object.assign(follower.stats[i], { tries: 1, wrong: [], partials: 0, missed: false, hitTime: follower.det.time });
+  for (let i = Math.max(0, s0); i < k; i++) Object.assign(follower.stats[i], { tries: 1, wrong: [], partials: 0, missed: false, hitTime: follower.det.time, located: true });
   if (sec && sec.start === s0) entered = { sec, clean: true };
   if (zoomed() && s0 === scope.start) focus.entered = true;
   if (zoomed() && onSong() && (k < scope.start || k > scope.end)) {
@@ -381,6 +398,7 @@ function run(c) {
     case 'slow': hear(true); break;
     case 'stop': stopPlayback(); bud('Stopped.'); redraw(); break;
     case 'progress': showProgress(); break;
+    case 'timing': showTiming(); break;
     case 'next': case 'prev': step(c.cmd === 'next' ? 1 : -1); break;
     case 'build': buildUp(); break;
     case 'skip': skipNote(); bud('OK, I’ll count that one.'); break;
@@ -432,6 +450,13 @@ function showProgress() {
     (d.runs ? `Today: ${d.runs} passes through parts, ${d.clean} clean${d.wholeRuns ? `, ${d.wholeRuns} whole-song runs` : ''}.` : ''));
 }
 
+function showTiming() {
+  if (!song.beatAt) { bud('This song has no rhythm yet, so I can’t check your timing.', 'Give it a recording or a Songsterr tab to get one.'); return; }
+  if (!timing.size) { bud('Nothing to say about timing yet.', `Play a part from its start and I’ll tell you if you’re on beat. The song is about ${Math.round(song.bpm)} bpm; slower is fine, I judge against your own speed.`); return; }
+  const lines = [...timing.entries()].map(([k, t]) => `${k}: ${timingWords(t)}`);
+  bud('Your timing so far:', lines.join('<br>'));
+}
+
 function skipNote() {
   if (!follower || !listening || follower.done) return;
   skipped.add(follower.current.index);
@@ -444,16 +469,26 @@ function skipNote() {
 
 // ---------- hearing it ----------
 function stopPlayback() { if (playback) { playback.stop(); playback = null; playingIdx = -1; muted = false; } }
-async function hear(slow) {
+async function hear(slow, whole = false) {
   if (playback) { stopPlayback(); redraw(); return; }
   await audioCtx();
   let a = scope.start, b = scope.end;
-  if (!zoomed()) { const s = sectionAt(song, Math.max(0, curAbs())) || song.sections[0]; a = s.start; b = s.end; }
+  if (whole) { if (!onSong()) zoomOut(''); a = 0; b = song.notes.length; }
+  else if (!zoomed()) { const s = sectionAt(song, Math.max(0, curAbs())) || song.sections[0]; a = s.start; b = s.end; }
   const list = view.notes.slice(a, b);
-  bud(`Playing ${zoomed() ? scope.label : (sectionAt(song, a) || {}).name || 'it'}${slow ? ' slowly' : ''}…`);
+  // in rhythm when the song has one: each note lasts until the next note's beat
+  const at = view.beatAt;
+  let beats = null, sec = slow ? 0.6 : 0.3;
+  if (at) {
+    const endBeat = b < at.length ? at[b] : view.totalBeats;
+    beats = list.map((_, k) => (k + 1 < list.length ? at[a + k + 1] : endBeat) - at[a + k]);
+    sec = (60 / view.bpm) * (slow ? 1 / 0.6 : 1);
+  }
+  const what = whole ? 'the whole song' : zoomed() ? scope.label : (sectionAt(song, a) || {}).name || 'it';
+  bud(`Playing ${what}${slow ? ' slowly' : ''}${at ? ` in rhythm (${Math.round(60 / sec)} bpm)` : ''}…`, 'Press ▶ again to stop.');
   muted = true; // the speakers aren't you playing
   playback = playNotes(ctx, list, {
-    secPerNote: slow ? 0.6 : 0.3,
+    secPerNote: sec, beats,
     onNote: (i) => { playingIdx = list[i].index; renderTab(); },
     onEnd: () => {
       playback = null; playingIdx = -1; muted = false;
@@ -529,6 +564,7 @@ $('start').onclick = startMic;
 $('whole').onclick = () => run({ cmd: 'whole' });
 $('hear').onclick = () => hear(false);
 $('slow').onclick = () => hear(true);
+$('hearAll').onclick = () => hear(false, true);
 $('top').onclick = () => run({ cmd: 'top' });
 $('skip').onclick = skipNote;
 $('song').onchange = () => { history.replaceState(null, '', `?song=${encodeURIComponent(DEFS[$('song').value].title)}`); loadSong(+$('song').value); };

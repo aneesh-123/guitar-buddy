@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="version" content="202612070807">
+<meta name="version" content="202612080737">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guitar Buddy · Practice</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -82,6 +82,8 @@
   #mode { font-size:14px; color:var(--muted); padding:14px 0 6px; min-height:22px; border-bottom:1px solid var(--line); margin-bottom:6px; }
   #mode:empty::before { content:'Following the whole song'; }
   #mode b { color:var(--fg); font-weight:600; }
+  #rhythm { font-size:14px; color:var(--muted); min-height:0; padding:2px 0 4px; }
+  #rhythm:empty { display:none; }
   #tab { font:15px/1.45 var(--mono); font-variant-ligatures:none; font-feature-settings:"calt" 0, "liga" 0;
     overflow-x:auto; padding:4px 0; margin:0; color:color-mix(in srgb, var(--fg) 80%, var(--bg)); }
   #tab.zoom { font-size:20px; line-height:1.5; }
@@ -148,6 +150,7 @@
   </div>
   <div id="sheet" class="card">
     <div id="mode"></div>
+    <div id="rhythm"></div>
     <pre id="tab"></pre>
   </div>
 </section>
@@ -163,17 +166,18 @@
     <button id="top">From the top</button>
     <button id="hear">▶ Play it</button>
     <button id="slow">▶ Slower</button>
+    <button id="hearAll">▶ Play whole song</button>
     <button id="skip" title="You played it right and it didn't notice">It missed my note</button>
     <div class="foot"><a href="play.html">Free play →</a><span id="ver" class="muted"></span></div>
   </div>
   <div id="help">
     Just play. Say things like <code>zoom in on riff 2</code> <code>practise bars 5 to 8</code> <code>that part</code>
-    <code>whole song</code> <code>from the top</code> <code>play it</code> <code>slower</code> <code>how am I doing?</code>
+    <code>whole song</code> <code>from the top</code> <code>play it</code> <code>slower</code> <code>how am I doing?</code> <code>how’s my timing?</code>
     <code>yes</code> / <code>no</code> <code>next part</code> <code>add the part before</code>. Or click a part.
   </div>
 </aside>
 </main>
-<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612070807","../src/compare.js":"../src/compare.js?v=202612070807","../src/detector.js":"../src/detector.js?v=202612070807","../src/fft.js":"../src/fft.js?v=202612070807","../src/follow.js":"../src/follow.js?v=202612070807","../src/index.js":"../src/index.js?v=202612070807","../src/lesson.js":"../src/lesson.js?v=202612070807","../src/notes.js":"../src/notes.js?v=202612070807","../src/practice.js":"../src/practice.js?v=202612070807","../src/riff.js":"../src/riff.js?v=202612070807","../src/sections.js":"../src/sections.js?v=202612070807","../src/spectral.js":"../src/spectral.js?v=202612070807","../src/tab.js":"../src/tab.js?v=202612070807","../src/tuning.js":"../src/tuning.js?v=202612070807","../src/videosync.js":"../src/videosync.js?v=202612070807","../src/wav.js":"../src/wav.js?v=202612070807","../src/yin.js":"../src/yin.js?v=202612070807","./app.js":"./app.js?v=202612070807","./basicpitch.js":"./basicpitch.js?v=202612070807","./follow.js":"./follow.js?v=202612070807","./fretboard.js":"./fretboard.js?v=202612070807","./lesson.js":"./lesson.js?v=202612070807","./play.js":"./play.js?v=202612070807","./playback.js":"./playback.js?v=202612070807","./practice.js":"./practice.js?v=202612070807","./secondear.js":"./secondear.js?v=202612070807","./single.js":"./single.js?v=202612070807","./songs.js":"./songs.js?v=202612070807","./train.js":"./train.js?v=202612070807","./tune.js":"./tune.js?v=202612070807","./video.js":"./video.js?v=202612070807","./voice.js":"./voice.js?v=202612070807"}}</script>
-<script type="module" src="practice.js?v=202612070807"></script>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612080737","../src/compare.js":"../src/compare.js?v=202612080737","../src/detector.js":"../src/detector.js?v=202612080737","../src/fft.js":"../src/fft.js?v=202612080737","../src/follow.js":"../src/follow.js?v=202612080737","../src/index.js":"../src/index.js?v=202612080737","../src/lesson.js":"../src/lesson.js?v=202612080737","../src/notes.js":"../src/notes.js?v=202612080737","../src/practice.js":"../src/practice.js?v=202612080737","../src/rhythm.js":"../src/rhythm.js?v=202612080737","../src/riff.js":"../src/riff.js?v=202612080737","../src/sections.js":"../src/sections.js?v=202612080737","../src/spectral.js":"../src/spectral.js?v=202612080737","../src/tab.js":"../src/tab.js?v=202612080737","../src/tuning.js":"../src/tuning.js?v=202612080737","../src/videosync.js":"../src/videosync.js?v=202612080737","../src/wav.js":"../src/wav.js?v=202612080737","../src/yin.js":"../src/yin.js?v=202612080737","./app.js":"./app.js?v=202612080737","./basicpitch.js":"./basicpitch.js?v=202612080737","./follow.js":"./follow.js?v=202612080737","./fretboard.js":"./fretboard.js?v=202612080737","./lesson.js":"./lesson.js?v=202612080737","./play.js":"./play.js?v=202612080737","./playback.js":"./playback.js?v=202612080737","./practice.js":"./practice.js?v=202612080737","./secondear.js":"./secondear.js?v=202612080737","./single.js":"./single.js?v=202612080737","./songs.js":"./songs.js?v=202612080737","./train.js":"./train.js?v=202612080737","./tune.js":"./tune.js?v=202612080737","./video.js":"./video.js?v=202612080737","./voice.js":"./voice.js?v=202612080737"}}</script>
+<script type="module" src="practice.js?v=202612080737"></script>
 </body>
 </html>
