@@ -56,6 +56,10 @@ export const FOLLOW_DEFAULTS = {
   wrongSettleSec: 0.26,  // only call a note wrong once the voice check had time to retract it
   resyncLookahead: 2,
   resync: true,          // if they clearly play the next note, mark this one missed and catch up
+  // Glide: when a pluck isn't the note it's waiting on, also check it against the next few
+  // notes with the same sensitive check. If it's one of those, the note(s) in between were
+  // played but not heard (or skipped): step over them, flagged `unheard` (not counted as slips).
+  judgeAhead: 0,
   detector: { onsetRiseDb: 7, onsetRiseWhileRingingDb: 5 },
 };
 
@@ -167,7 +171,7 @@ export class TabFollower {
     this.missedOnsets = [];
     this.legatoHold = 0;
     this.lastHitT = this.det.time > 0 ? this.det.time : -1;
-    this.stats.forEach((s, k) => { if (k >= index) { s.tries = 0; s.wrong = []; s.partials = 0; s.hitTime = null; s.missed = false; } });
+    this.stats.forEach((s, k) => { if (k >= index) { s.tries = 0; s.wrong = []; s.partials = 0; s.hitTime = null; s.missed = false; s.unheard = false; } });
   }
 
   /** Follow a different list of notes (e.g. the next phrase) without restarting the listener. */
@@ -234,7 +238,29 @@ export class TabFollower {
       this.pending.unshift({ t: p.t, evalAt: p.evalAt + this.o.retryAfterSec, attempt: 1 });
       return;
     }
+    if (this.o.judgeAhead && this._glide(p, x, out)) return;
     this.missedOnsets.push(p.t);
+  }
+
+  /** Is this pluck one of the next few notes? Then step over the ones before it. */
+  _glide(p, x, out) {
+    for (let k = 1; k <= this.o.judgeAhead; k++) {
+      const nx = this.expected[this.index + k];
+      if (!nx) return false;
+      if (nx.chord) continue;
+      const v = this._verdict(x, nx);
+      if (v.kind !== 'hit') continue;
+      for (let j = 0; j < k; j++) {
+        const st = this.stats[this.index];
+        st.unheard = true;
+        const mi = this.index, me = this.current;
+        this.index++;
+        this._emit({ type: 'missed', index: mi, expected: me, time: p.t, unheard: true }, out);
+      }
+      this._hit(p.t, v, this.det.time, out);
+      return true;
+    }
+    return false;
   }
 
   /** Two or more strings at once: every one of them has to be sounding. */
