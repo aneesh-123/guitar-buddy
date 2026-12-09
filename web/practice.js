@@ -579,7 +579,7 @@ function onSpeech(text, alts, typed = false) {
     return;
   }
   if (!c) {
-    if (!typed) { $('hearing').textContent = `heard “${text.trim()}” (not a request I know)`; return; }
+    if (!typed) { $('hearing').textContent = `heard “${text.trim()}” (not a request I know${hasKey() ? '' : '. Click 🧠 Connect Claude above so I can understand anything'})`; return; }
     addMsg('you', shown);
     replying = true;
     bud('Sorry, I didn’t get that.', 'Try “zoom in on riff 2”, “bars 5 to 8”, “whole song” or “how am I doing?”. Or connect Claude (🧠 above) so I can understand anything.');
@@ -840,6 +840,7 @@ async function startMic() {
   });
   $('voiceState').innerHTML = v ? '<span class="on">· 🎙 listening</span>' : '· no voice in this browser (use Chrome or Edge), type instead';
   bud('Listening. Play from anywhere.', 'I’ll follow along and keep track. Ask me to zoom in on a part whenever you like.', '', { speak: true });
+  if (!hasKey()) showKeyForm();
   redraw();
 }
 
