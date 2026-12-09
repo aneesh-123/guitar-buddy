@@ -14,6 +14,7 @@ import { SONGS } from './songs.js';
 import { RHYTHMS } from './rhythms.js';
 import { playNotes } from './playback.js';
 import { listen } from './voice.js';
+import { think, hasKey, getKey, setKey, whyFailed } from './brain.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'gb-practice-songs';
@@ -81,6 +82,8 @@ let offer = null;        // the focus bubble on screen: {zoom, timer}
 let lastNoteAt = 0;      // when the mic last heard any note
 let checkCatch = false;  // a note was just heard: see if the follower fell behind
 let lastSlipAt = [];
+let slipBars = new Map();  // bar -> slips heard there this session (for Buddy's brain)
+let transcript = [];       // the conversation as plain text (for Buddy's brain)
 let question = null;     // {el, yes, no}
 let playback = null, playingIdx = -1;
 let timing = new Map();   // part -> how the timing went on its last pass (null = couldn't tell)
@@ -95,7 +98,7 @@ function loadSong(i) {
   song = buildSong(def);
   let saved = null; try { saved = JSON.parse(localStorage.getItem('gb-practice:' + def.title)); } catch { /* fresh */ }
   progress = new Progress(saved);
-  recent = new Map(); nudged = new Map(); hideOffer(); timing = new Map(); $('rhythm').textContent = '';
+  recent = new Map(); nudged = new Map(); hideOffer(); slipBars = new Map(); transcript = []; timing = new Map(); $('rhythm').textContent = '';
   $('log').innerHTML = '';
   view = song;
   scope = { kind: 'whole', start: 0, end: song.notes.length, label: 'Whole song' };
@@ -112,6 +115,8 @@ function follow(notes, from) {
 
 // ---------- conversation panel ----------
 function addMsg(who, html, mood = '') {
+  transcript.push({ who, text: html.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim() });
+  if (transcript.length > 40) transcript.shift();
   const el = document.createElement('div');
   el.className = `msg ${who} ${mood}`;
   el.innerHTML = `<span class="who">${who === 'you' ? 'You' : 'Buddy'}</span>${html}`;
@@ -169,7 +174,7 @@ function hush() {
 }
 function setVoiceReplies(on) {
   voiceReplies = on; localStorage.setItem('gb-voice-replies', on ? 'on' : 'off');
-  $('mute').textContent = on ? '🔊 Replies aloud' : '🔇 Text only';
+  $('mute').textContent = on ? '🔊' : '🔇'; $('mute').title = on ? 'Buddy reads replies aloud (click for text only)' : 'Text only (click to hear Buddy)';
   if (!on) hush();
 }
 setVoiceReplies(voiceReplies);
@@ -360,7 +365,7 @@ function played(abs) {
 
 function sectionPassed(sec, fromStart) {
   const { slips, at } = slipsIn(follower.stats, sec.start, sec.end, skipped);
-  if (at.length) lastSlipAt = at;
+  if (at.length) { lastSlipAt = at; noteSlips(at); }
   if (!fromStart) return; // you jumped in part-way: doesn't count either way
   noteTiming(sec.name, timingIn(song, follower.stats, sec.start, sec.end, skipped));
   const r = progress.record(sec.name, slips, sec.end - sec.start);
@@ -406,7 +411,7 @@ function takeOffer() {
 
 function focusPassed() {
   const { slips, at } = slipsIn(follower.stats, scope.start, scope.end, skipped);
-  if (at.length) lastSlipAt = at;
+  if (at.length) { lastSlipAt = at; noteSlips(at); }
   const clean = isClean(slips, scope.end - scope.start);
   focus.passes++;
   if (clean) { focus.clean++; focus.rough = 0; } else { focus.clean = 0; focus.rough++; }
@@ -527,11 +532,23 @@ function onSpeech(text, alts, typed = false) {
   let c = null;
   for (const t of alts && alts.length ? alts : [text]) { c = parseCommand(t, song); if (c) { text = t; break; } }
   const shown = (typed ? text.trim() : `“${text.trim()}”`).replace(/[<>&]/g, esc);
+  // with Claude connected: questions, anything it doesn't know, and progress/timing go to Claude;
+  // plain commands ("zoom in on riff 2", "whole song", "stop") still run at once
+  const words = text.trim().split(/\s+/).length;
+  const question = /\?\s*$/.test(text) || /^(why|what|how|which|where|when|can|could|should|would|is|are|do|does|did|explain|help|tell|i'm lost|im lost|i am lost)\b/i.test(text.trim());
+  if (hasKey() && (!c || ['progress', 'timing'].includes(c.cmd) || (question && words >= 4))) {
+    if (!c && !typed && words < 2) { $('hearing').textContent = `heard “${text.trim()}”`; return; }
+    $('hearing').textContent = '';
+    addMsg('you', shown);
+    hush();
+    askBrain(text.trim(), !typed);
+    return;
+  }
   if (!c) {
     if (!typed) { $('hearing').textContent = `heard “${text.trim()}” (not a request I know)`; return; }
     addMsg('you', shown);
     replying = true;
-    bud('Sorry, I didn’t get that.', 'Try “zoom in on riff 2”, “bars 5 to 8”, “whole song” or “how am I doing?”.');
+    bud('Sorry, I didn’t get that.', 'Try “zoom in on riff 2”, “bars 5 to 8”, “whole song” or “how am I doing?”. Or connect Claude (🧠 above) so I can understand anything.');
     replying = false;
     return;
   }
@@ -541,12 +558,78 @@ function onSpeech(text, alts, typed = false) {
   asReply(() => run(c));
 }
 
+// ---------- Buddy's brain (Claude) ----------
+function noteSlips(at) { for (const i of at) { const b = song.bars[i]; if (b) slipBars.set(b, (slipBars.get(b) || 0) + 1); } }
+
+/** What Claude gets to see about the session right now. */
+function brainState() {
+  const at = listening ? curAbs() : -1;
+  const sec = onSong() && at >= 0 ? sectionAt(song, at) : null;
+  const parts = song.partNames.map((n) => {
+    const p = progress.parts[n] || {};
+    const rec = recent.get(n) || [];
+    return { name: n, passes: p.runs || 0, clean_passes: p.clean || 0, clean_in_a_row: p.streak || 0, learned: !!p.learned,
+      last_passes_this_session: rec.map((c) => (c ? 'clean' : 'shaky')) };
+  });
+  const slips = [...slipBars.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([bar, n]) => ({ bar, part: (sectionAt(song, song.bars.indexOf(bar)) || {}).name, slips: n }));
+  return {
+    listening, playing_right_now: playingNow(),
+    where_he_is: at >= 0 ? { part: sec ? sec.name : null, bar: view.bars[at], next_note: view.notes[at] ? `${view.notes[at].string} string fret ${view.notes[at].fret}` : null } : 'not listening yet',
+    zoomed_in_on: zoomed() ? scope.label : null,
+    zoomed_passes: zoomed() ? { passes: focus.passes, clean_in_a_row: focus.clean } : null,
+    parts, bars_that_slipped_most_this_session: slips,
+    timing_last_pass: [...timing.entries()].map(([k, t]) => ({ part: k, timing: t ? timingWords(t) : 'unclear' })),
+    today: progress.today(),
+  };
+}
+
+let brainBusy = false;
+async function askBrain(said, voice) {
+  if (brainBusy) { $('hearing').textContent = 'still thinking about your last question…'; return; }
+  brainBusy = true;
+  const wait = addMsg('bud', '<span class="dots-wait">thinking…</span>', 'wait');
+  transcript.pop(); // the placeholder isn't part of the conversation
+  let r;
+  try { r = await think({ song, state: brainState(), transcript: transcript.slice(0, -1), said, voice }); }
+  catch (e) { wait.remove(); brainBusy = false; bud(whyFailed(e), '', '', { speak: false }); if (e && e.status === 401) showKeyForm(); return; }
+  wait.remove(); brainBusy = false;
+  const acts = { zoom_part: { cmd: 'zoom', part: r.part }, zoom_bars: { cmd: 'zoom', bars: [r.bar_from, r.bar_to || r.bar_from] }, whole_song: { cmd: 'whole' },
+    from_top: { cmd: 'top' }, again: { cmd: 'again' }, play_demo: { cmd: 'hear' }, play_slow: { cmd: 'slow' }, next_part: { cmd: 'next' }, prev_part: { cmd: 'prev' }, add_part_before: { cmd: 'build' } };
+  // the guitar wins: if he started playing while Claude thought, the reply is shown but not said
+  const speakIt = !playingNow();
+  if (r.say) bud(esc2(r.say), '', '', { speak: speakIt });
+  const a = acts[r.action];
+  if (a && !(a.cmd === 'zoom' && a.part && !song.partNames.includes(a.part) && !(song.extra || []).includes(a.part))) {
+    // a demo waits until Buddy has finished talking (or 8 s)
+    const go = () => run(a);
+    if (a.cmd === 'hear' || a.cmd === 'slow') { const t0 = performance.now(); const tick = () => (speaking && performance.now() - t0 < 8000 ? setTimeout(tick, 200) : go()); tick(); } else go();
+  }
+}
+const esc2 = (t) => String(t).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]);
+
+function showKeyForm() {
+  if (document.getElementById('keyForm')) return;
+  const el = addMsg('bud', `Connect Claude to make me smarter.<div class="sub">Paste your Anthropic API key (from console.anthropic.com → API keys). It stays in this browser only and is sent only to Anthropic. Each question costs a fraction of a cent.</div>
+    <form id="keyForm" class="keyform"><input id="keyIn" type="password" placeholder="sk-ant-…" autocomplete="off" aria-label="Anthropic API key"><button class="primary">Save</button>${hasKey() ? '<button type="button" id="keyOff">Disconnect</button>' : ''}</form>`, 'ask');
+  transcript.pop();
+  el.querySelector('#keyForm').onsubmit = (e) => {
+    e.preventDefault();
+    const k = el.querySelector('#keyIn').value.trim();
+    if (!/^sk-ant-/.test(k)) { el.querySelector('#keyIn').value = ''; el.querySelector('#keyIn').placeholder = 'That doesn’t look like a key (sk-ant-…)'; return; }
+    setKey(k); el.classList.add('answered'); el.querySelector('#keyForm').remove(); brainBadge();
+    bud('Claude is connected. Ask me anything about the song.', 'Try “I’m lost in riff 2” or “what should I work on?”.', '', { speak: false });
+  };
+  const off = el.querySelector('#keyOff');
+  if (off) off.onclick = () => { setKey(''); el.querySelector('#keyForm').remove(); brainBadge(); bud('Claude disconnected. Your key is removed from this browser.', '', '', { speak: false }); };
+}
+function brainBadge() { $('brain').textContent = hasKey() ? '🧠 Claude ✓' : '🧠 Connect Claude'; $('brain').classList.toggle('on', hasKey()); }
+
 function sectionStart() { return (sectionAt(song, Math.max(0, curAbs())) || { start: 0 }).start; }
 
 function run(c) {
   switch (c.cmd) {
-    case 'yes': if (!takeOffer() && !answer(true)) bud('Nothing to say yes to right now. Just play.'); break;
-    case 'no': if (offer) { hideOffer(); bud('No problem. Carry on.'); } else if (!answer(false)) bud('OK.'); break;
+    case 'yes': if (!takeOffer() && !answer(true)) { if (hasKey()) askBrain(transcript[transcript.length - 1]?.text || 'yes', true); else bud('Nothing to say yes to right now. Just play.'); } break;
+    case 'no': if (offer) { hideOffer(); bud('No problem. Carry on.'); } else if (!answer(false)) { if (hasKey()) askBrain(transcript[transcript.length - 1]?.text || 'no', true); else bud('OK.'); } break;
     case 'mute': hush(); setVoiceReplies(false); bud('OK, text only from now on.', 'Say “talk to me” to hear me again.'); break;
     case 'unmute': setVoiceReplies(true); bud('Sure, I’ll talk.', 'Only when you’re not playing.'); break;
     case 'whole': zoomOut(); break;
@@ -733,6 +816,8 @@ document.addEventListener('click', (e) => {
 });
 $('start').onclick = startMic;
 $('mute').onclick = () => setVoiceReplies(!voiceReplies);
+$('brain').onclick = showKeyForm;
+brainBadge();
 function setFollowStyle(k) {
   followStyle = k; localStorage.setItem('gb-follow-style', k);
   if (follower) follower.o.judgeAhead = FS().judgeAhead;
