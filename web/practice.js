@@ -13,7 +13,7 @@ import { timingWords } from '../src/rhythm.js';
 import { SONGS } from './songs.js';
 import { RHYTHMS } from './rhythms.js';
 import { playNotes } from './playback.js';
-import { listen } from './voice.js';
+import { startEars } from './ears.js';
 import { think, hasKey, getKey, setKey, whyFailed } from './brain.js';
 
 const $ = (id) => document.getElementById(id);
@@ -92,7 +92,8 @@ let recent = new Map();  // part -> recent passes this session (true = clean), n
 let nudged = new Map();  // part -> when it last brought it up
 let offer = null;        // the focus bubble on screen: {zoom, timer}
 let lastNoteAt = 0;      // when the mic last heard any note
-let checkCatch = false;  // a note was just heard: see if the follower fell behind
+let checkCatch = false;
+let ears = null;         // speech: browser spots it, Whisper transcribes it (web/ears.js)  // a note was just heard: see if the follower fell behind
 let lastSlipAt = [];
 let slipBars = new Map();  // bar -> slips heard there this session (for Buddy's brain)
 let transcript = [];       // the conversation as plain text (for Buddy's brain)
@@ -563,23 +564,30 @@ function tryCatchUp() {
 
 // ---------- voice ----------
 function onSpeech(text, alts, typed = false) {
+  const heardAs = alts && alts.length ? alts : [text];
+  // what the best transcript says, as a plain command (no guessing from the other versions yet)
+  const cBest = parseCommand(heardAs[0], song);
   let c = null;
-  for (const t of alts && alts.length ? alts : [text]) { c = parseCommand(t, song); if (c) { text = t; break; } }
+  for (const t of heardAs) { c = parseCommand(t, song); if (c) { text = t; break; } }
   const shown = (typed ? text.trim() : `“${text.trim()}”`).replace(/[<>&]/g, esc);
   // with Claude connected: questions, anything it doesn't know, and progress/timing go to Claude;
   // plain commands ("zoom in on riff 2", "whole song", "stop") still run at once
   const words = text.trim().split(/\s+/).length;
   const question = /\?\s*$/.test(text) || /^(why|what|how|which|where|when|can|could|should|would|is|are|do|does|did|explain|help|tell|i'm lost|im lost|i am lost)\b/i.test(text.trim());
-  if (hasKey() && (!c || ['progress', 'timing'].includes(c.cmd) || (question && words >= 4))) {
+  // Spoken phrases are often half-heard over the guitar: with Claude connected, only a short phrase
+  // that clearly is a command runs on its own; anything else goes to Claude with every version heard.
+  const fuzzyVoice = !typed && (!cBest || words > 6);
+  if (hasKey() && (!c || fuzzyVoice || ['progress', 'timing'].includes(c.cmd) || (question && words >= 4))) {
     if (!c && !typed && words < 2) { $('hearing').textContent = `heard “${text.trim()}”`; return; }
     $('hearing').textContent = '';
-    addMsg('you', shown);
+    const said = (typed ? text : heardAs[0]).trim();
+    addMsg('you', typed ? shown : `“${said.replace(/[<>&]/g, esc)}”`);
     hush();
-    askBrain(text.trim(), !typed);
+    askBrain(said, !typed, typed ? [] : heardAs.slice(1));
     return;
   }
   if (!c) {
-    if (!typed) { $('hearing').textContent = `heard “${text.trim()}” (not a request I know)`; return; }
+    if (!typed) { $('hearing').textContent = `heard “${text.trim()}” (not a request I know${hasKey() ? '' : '. Click 🧠 Connect Claude above so I can understand anything'})`; return; }
     addMsg('you', shown);
     replying = true;
     bud('Sorry, I didn’t get that.', 'Try “zoom in on riff 2”, “bars 5 to 8”, “whole song” or “how am I doing?”. Or connect Claude (🧠 above) so I can understand anything.');
@@ -618,13 +626,13 @@ function brainState() {
 }
 
 let brainBusy = false;
-async function askBrain(said, voice) {
+async function askBrain(said, voice, otherHearings = []) {
   if (brainBusy) { $('hearing').textContent = 'still thinking about your last question…'; return; }
   brainBusy = true;
   const wait = addMsg('bud', '<span class="dots-wait">thinking…</span>', 'wait');
   transcript.pop(); // the placeholder isn't part of the conversation
   let r;
-  try { r = await think({ song, state: brainState(), transcript: transcript.slice(0, -1), said, voice }); }
+  try { r = await think({ song, state: brainState(), transcript: transcript.slice(0, -1), said, voice, otherHearings }); }
   catch (e) { wait.remove(); brainBusy = false; bud(whyFailed(e), '', '', { speak: false }); if (e && e.status === 401) showKeyForm(); return; }
   wait.remove(); brainBusy = false;
   const acts = { zoom_part: { cmd: 'zoom', part: r.part }, zoom_bars: { cmd: 'zoom', bars: [r.bar_from, r.bar_to || r.bar_from] }, whole_song: { cmd: 'whole' },
@@ -821,6 +829,7 @@ async function startMic() {
     // you can cut in by playing (it stops talking); its voice is kept out in onFollow/onDetectorEvent.
     follower.process(muted ? new Float32Array(x.length) : x);
     if (checkCatch) { checkCatch = false; tryCatchUp(); }
+    if (ears) ears.feed(x);
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
   setInterval(() => {
@@ -833,13 +842,23 @@ async function startMic() {
   listening = true;
   $('start').textContent = '🎙 Listening';
   $('start').disabled = true;
-  const v = listen((t, alts) => onSpeech(t, alts), {
+  let earState = '';
+  const showEars = () => {
+    $('voiceState').innerHTML = !ears ? '· no voice in this browser (use Chrome or Edge), type instead'
+      : earState.startsWith('loading') ? `<span class="on">· 🎙 listening</span> <span class="muted">(Whisper ${earState.replace("loading", "").trim() || "loading"})</span>`
+      : earState === 'ready' ? '<span class="on">· 🎙 listening</span> <span class="muted">(Whisper)</span>' : '<span class="on">· 🎙 listening</span>';
+  };
+  ears = startEars({
+    sampleRate: ctx.sampleRate,
+    onText: (t, alts) => onSpeech(t, alts),
     onInterim: (t) => { $('hearing').textContent = `hearing you… “${t.trim()}”`; },
     onBlocked: () => { $('voiceState').textContent = '· voice blocked, type instead'; },
     ignore: () => speaking || performance.now() < quietUntil,
+    onStatus: (st) => { earState = st; if (ears) showEars(); },
   });
-  $('voiceState').innerHTML = v ? '<span class="on">· 🎙 listening</span>' : '· no voice in this browser (use Chrome or Edge), type instead';
+  showEars();
   bud('Listening. Play from anywhere.', 'I’ll follow along and keep track. Ask me to zoom in on a part whenever you like.', '', { speak: true });
+  if (!hasKey()) showKeyForm();
   redraw();
 }
 
