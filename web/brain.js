@@ -65,10 +65,11 @@ ${song.tabText}${extra}`;
  * Ask Claude. Returns {say, action, part, bar_from, bar_to}, or throws.
  * @param {object} o  {song, state, transcript:[{who,text}], said, voice}
  */
-export async function think({ song, state, transcript, said, voice }) {
+export async function think({ song, state, transcript, said, voice, otherHearings = [] }) {
   const convo = transcript.slice(-12).map((m) => `${m.who === 'you' ? 'Aneesh' : 'Buddy'}: ${m.text}`).join('\n');
   const user = `<session>\n${JSON.stringify(state, null, 1)}\n</session>\n<conversation>\n${convo || '(none yet)'}\n</conversation>\n` +
-    `Aneesh just ${voice ? 'said (heard by speech recognition, may be misheard)' : 'typed'}: "${said}"`;
+    `Aneesh just ${voice ? 'said (heard by speech recognition over his guitar, so it may be misheard; work out what he most likely meant)' : 'typed'}: "${said}"` +
+    (otherHearings.length ? `\nOther ways it was heard: ${otherHearings.map((h) => `"${h}"`).join(', ')}` : '');
   const res = await cli().beta.messages.create({
     model: MODEL,
     max_tokens: 4000,
