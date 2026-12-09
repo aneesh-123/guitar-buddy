@@ -60,6 +60,18 @@ if (location.hash.startsWith('#add=')) {
     history.replaceState(null, '', `?song=${encodeURIComponent(def.title)}`);
   } catch (e) { console.warn('could not read the song in the link', e); }
 }
+// Progress starts fresh with each new version of the page (Aneesh is testing changes; 2026-12-09).
+// Only progress is cleared: your songs (gb-practice-songs), Claude key and settings stay.
+function clearProgress() {
+  for (const k of Object.keys(localStorage)) if (k.startsWith('gb-practice:')) localStorage.removeItem(k);
+}
+{
+  const v = (document.querySelector('meta[name=version]') || {}).content;
+  if (v && localStorage.getItem('gb-progress-version') !== v) { clearProgress(); localStorage.setItem('gb-progress-version', v); }
+}
+// ask the browser to keep this site's storage (so the Claude key isn't cleared to free space)
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
 const DEFS = [...installed(), ...SONGS].map((s) => (s.rhythm || !RHYTHMS[s.title] ? s : { ...s, rhythm: RHYTHMS[s.title] }));
 DEFS.forEach((s, i) => $('song').add(new Option(s.title, i)));
 const qs = new URLSearchParams(location.search);
@@ -839,6 +851,10 @@ document.addEventListener('click', (e) => {
 $('start').onclick = startMic;
 $('mute').onclick = () => setVoiceReplies(!voiceReplies);
 $('brain').onclick = showKeyForm;
+$('resetProgress').onclick = () => {
+  clearProgress(); progress = new Progress(null); recent = new Map(); focus = { entered: false, passes: 0, clean: 0, rough: 0 }; slipBars = new Map();
+  bud('Progress reset. Fresh start.', '', '', { speak: false }); redraw();
+};
 brainBadge();
 function setFollowStyle(k) {
   followStyle = k; localStorage.setItem('gb-follow-style', k);
