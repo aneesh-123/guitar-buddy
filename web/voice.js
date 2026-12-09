@@ -71,6 +71,8 @@ export function listen(onText, o = {}) {
   rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-US'; rec.maxAlternatives = 3;
   let on = true;
   rec.onresult = (e) => {
+    // o.ignore(): e.g. while the page is talking, so it doesn't hear itself
+    if (o.ignore && o.ignore()) return;
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
       if (o.onInterim && !r.isFinal) o.onInterim(r[0].transcript);
