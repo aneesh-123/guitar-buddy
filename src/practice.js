@@ -92,7 +92,7 @@ const num = (w) => (w == null ? null : /^\d+$/.test(w) ? +w : NUM[w] ?? null);
 /**
  * What a spoken phrase asks for.
  * @returns {null | {cmd:'zoom', part?:string, bars?:[number,number], that?:boolean}
- *   | {cmd:'whole'|'top'|'yes'|'no'|'hear'|'slow'|'progress'|'timing'|'next'|'prev'|'skip'|'again'|'build'|'stop'}}
+ *   | {cmd:'whole'|'top'|'yes'|'no'|'hear'|'slow'|'progress'|'timing'|'next'|'prev'|'skip'|'again'|'build'|'stop'|'mute'|'unmute'}}
  */
 export function parseCommand(text, song) {
   const t = normalise(text);
@@ -129,6 +129,8 @@ export function parseCommand(text, song) {
   if (has(/ (next part|next section|next riff|move on) /)) return { cmd: 'next' };
   if (has(/ (previous part|last part|part before|go back) /)) return { cmd: 'prev' };
   if (has(/ (i played it|you missed|it missed|skip it|skip that|that was right) /)) return { cmd: 'skip' };
+  if (has(/ (be quiet|stop talking|don't talk|dont talk|no talking|mute|shush|shut up|text only) /)) return { cmd: 'mute' };
+  if (has(/ (talk to me|talk back|speak up|unmute|voice on|out loud) /)) return { cmd: 'unmute' };
   if (has(/ (stop|quiet|enough) /)) return { cmd: 'stop' };
   if (has(/ (again|one more time|retry|redo|once more) /)) return { cmd: 'again' };
   if (has(/ (yes|yeah|yep|yup|sure|ok|okay|i'm ready|im ready|ready|let's do it|lets do it|let's go|lets go|sounds good|do it) /)) return { cmd: 'yes' };
@@ -255,4 +257,31 @@ export function decodeSong(code) {
   const b = code.replace(/-/g, '+').replace(/_/g, '/');
   const s = typeof Buffer !== 'undefined' ? Buffer.from(b, 'base64').toString('utf8') : decodeURIComponent(escape(atob(b)));
   return JSON.parse(s);
+}
+
+// ---------- looser following ----------
+/**
+ * Keeps up with you when the note-by-note check misses a note you did play: if the last few
+ * notes heard match a run of notes a little further on, you're there. Returns the index of the
+ * note after that run, or -1. Octave slips count as a match (the pitch tracker sometimes jumps one).
+ * @param {number[]} heard  midi numbers, oldest first
+ * @param {number} index    the note the follower is waiting on
+ */
+export function catchUp(heard, notes, index, { need = 3, ahead = 8 } = {}) {
+  const h = heard.slice(-need);
+  if (h.length < need) return -1;
+  const fits = (n, m) => n && (n.midi === m || Math.abs(n.midi - m) === 12 || (n.chord && n.chord.includes(m)));
+  for (let k = index + 1; k <= Math.min(notes.length, index + ahead); k++) {
+    if (k - need < 0) continue;
+    let ok = true;
+    for (let j = 0; j < need && ok; j++) ok = fits(notes[k - need + j], h[j]);
+    if (ok) return k;
+  }
+  return -1;
+}
+
+/** Text for speaking aloud: no markup, emoji or symbols that sound odd read out. */
+export function speakable(html) {
+  return String(html).replace(/<br\s*\/?>/gi, '. ').replace(/<[^>]+>/g, '').replace(/&[a-z]+;/g, ' ')
+    .replace(/[\u{1F300}-\u{1FAFF}☀-➿️✓♩▶]/gu, '').replace(/–/g, ' to ').replace(/\s+/g, ' ').trim();
 }

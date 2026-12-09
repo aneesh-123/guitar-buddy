@@ -102,3 +102,20 @@ test('when zoomed in, a match inside the zoomed bit wins over the nearest one', 
   const heard = song.notes.slice(3, 7).map((n) => n.midi);
   assert.equal(locate(heard, song.notes, 12, { prefer: { start: 3, end: 9 } }), 7);
 });
+
+test('looser following: catches up when the last few notes heard are a little further on', async () => {
+  const { catchUp, speakable } = await import('../src/practice.js');
+  const notes = [60, 62, 64, 65, 67, 69, 71, 72].map((midi, index) => ({ midi, index }));
+  // waiting on note 2 (64), but heard 64 65 67: it's at note 5 next
+  assert.equal(catchUp([60, 64, 65, 67], notes, 2), 5);
+  // missed 64 entirely, played 65 67 69
+  assert.equal(catchUp([62, 65, 67, 69], notes, 2), 6);
+  // octave slip still counts
+  assert.equal(catchUp([65, 79, 69], notes, 2), 6);
+  // nothing matching ahead, or too few notes heard: stay put
+  assert.equal(catchUp([50, 51, 52], notes, 2), -1);
+  assert.equal(catchUp([64, 65], notes, 2), -1);
+  // too far ahead is a jump, not a catch-up (that's locate's job)
+  assert.equal(catchUp([69, 71, 72], notes, 0, { ahead: 4 }), -1);
+  assert.equal(speakable('✓ Clean pass through <b>Bars 5–6</b>. 🎉'), 'Clean pass through Bars 5 to 6.');
+});

@@ -2,10 +2,13 @@
 // song. Zooming in (by voice or click) only points at a spot: replay it and it counts the
 // loops; play on and it moves on with you and zooms back out. It only brings up a problem once
 // a part has gone wrong a couple of times, at a pause, and never makes you repeat anything.
-// Everything said either way shows in the conversation panel (no spoken replies).
+// Everything said either way shows in the conversation panel, which is the whole right side.
+// Buddy also says its replies aloud (browser speech), only when you're not playing, with the
+// mic paused while it talks so it doesn't hear itself. When a part keeps slipping, a small
+// bubble offers to focus on it; ignore it and it fades away.
 import { TabFollower, TuningEstimator } from '../src/index.js';
 import { buildSong, buildPart, sectionAt, partRange, barRange, parseCommand, slipsIn, isClean,
-  Progress, locate, troubleBars, decodeSong, PRACTICE_DEFAULTS, timingIn } from '../src/practice.js';
+  Progress, locate, troubleBars, decodeSong, PRACTICE_DEFAULTS, timingIn, catchUp, speakable } from '../src/practice.js';
 import { timingWords } from '../src/rhythm.js';
 import { SONGS } from './songs.js';
 import { RHYTHMS } from './rhythms.js';
@@ -17,6 +20,9 @@ const STORE = 'gb-practice-songs';
 const PAUSE_SEC = 3;          // this long without a note = you stopped; a fine moment to mention something
 const MOVE_ON_NOTES = 4;      // this many notes past the zoomed bit = you moved on
 const NUDGE_EVERY_SEC = 180;  // don't bring up the same part more often than this
+const PLAYING_SEC = 1.5;      // a note within this long = you're playing (Buddy keeps quiet)
+const BUBBLE_SEC = 20;        // an ignored focus offer fades after this long
+const SAY_STALE_SEC = 8;      // a reply that waited this long for you to stop playing isn't said any more
 const tuning = new TuningEstimator();
 
 // ---------- songs ----------
@@ -51,7 +57,9 @@ let entered = null;      // {sec, clean} the section you're in, and whether you 
 let focus = { entered: false, passes: 0, clean: 0, rough: 0 };
 let recent = new Map();  // part -> recent passes this session (true = clean), newest last
 let nudged = new Map();  // part -> when it last brought it up
-let pendingNudge = null; // part to bring up at the next pause
+let offer = null;        // the focus bubble on screen: {zoom, timer}
+let lastNoteAt = 0;      // when the mic last heard any note
+let checkCatch = false;  // a note was just heard: see if the follower fell behind
 let lastSlipAt = [];
 let question = null;     // {el, yes, no}
 let playback = null, playingIdx = -1;
@@ -67,7 +75,7 @@ function loadSong(i) {
   song = buildSong(def);
   let saved = null; try { saved = JSON.parse(localStorage.getItem('gb-practice:' + def.title)); } catch { /* fresh */ }
   progress = new Progress(saved);
-  recent = new Map(); nudged = new Map(); pendingNudge = null; timing = new Map(); $('rhythm').textContent = '';
+  recent = new Map(); nudged = new Map(); hideOffer(); timing = new Map(); $('rhythm').textContent = '';
   $('log').innerHTML = '';
   view = song;
   scope = { kind: 'whole', start: 0, end: song.notes.length, label: 'Whole song' };
@@ -92,15 +100,60 @@ function addMsg(who, html, mood = '') {
   $('log').scrollTop = $('log').scrollHeight;
   return el;
 }
-function bud(title, body = '', mood = '') {
+/** A Buddy message. It's said aloud too when it answers you, asks you something or cheers (o.speak overrides). */
+function bud(title, body = '', mood = '', o = {}) {
   if (question) closeQuestion();
+  const speakIt = o.speak ?? (replying || mood === 'ask' || mood === 'win');
+  if (speakIt) say(body && speakable(body).length < 160 ? `${title} ${body}` : title);
   return addMsg('bud', `${title}${body ? `<div class="sub">${body}</div>` : ''}`, mood);
 }
+
+// ---------- Buddy's voice ----------
+let voiceReplies = localStorage.getItem('gb-voice-replies') !== 'off';
+let speaking = false, quietUntil = 0, sayLater = null, replying = false, voicePick = null;
+const playingNow = () => performance.now() - lastNoteAt < PLAYING_SEC * 1000;
+function pickVoice() {
+  const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+  const pref = [/natural/i, /google us english/i, /samantha/i, /aria|jenny|guy/i, /google uk english female/i, /daniel/i];
+  for (const re of pref) { const v = vs.find((x) => re.test(x.name)); if (v) return v; }
+  return vs.find((v) => v.lang === (navigator.language || 'en-US')) || vs[0] || null;
+}
+if ('speechSynthesis' in window) { voicePick = pickVoice(); speechSynthesis.onvoiceschanged = () => { voicePick = pickVoice(); }; }
+/** Say something aloud. While you're playing it waits for a pause (and drops it if that takes too long). */
+function say(text) {
+  if (!voiceReplies || !('speechSynthesis' in window)) return;
+  const t = speakable(text);
+  if (!t) return;
+  if (playingNow() && !replying) { sayLater = { t, at: performance.now() }; return; }
+  speakNow(t);
+}
+function speakNow(t) {
+  sayLater = null;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t);
+  if (voicePick) u.voice = voicePick;
+  u.rate = 1.03;
+  let over = false;
+  const end = () => { if (over) return; over = true; speaking = false; quietUntil = performance.now() + 700; $('talk').classList.remove('speaking'); };
+  u.onend = end; u.onerror = end;
+  setTimeout(end, 1500 + t.length * 90); // some browsers never send onend
+  speaking = true; $('talk').classList.add('speaking');
+  speechSynthesis.speak(u);
+}
+/** Something you did (said, typed, clicked) gets an answer out loud. */
+function asReply(fn) { replying = true; try { return fn(); } finally { replying = false; } }
+function hush() { sayLater = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function setVoiceReplies(on) {
+  voiceReplies = on; localStorage.setItem('gb-voice-replies', on ? 'on' : 'off');
+  $('mute').textContent = on ? '🔊 Replies aloud' : '🔇 Text only';
+  if (!on) hush();
+}
+setVoiceReplies(voiceReplies);
 function ask(title, body, yes, no, yesLabel = 'Yes', noLabel = 'No') {
   const el = bud(title, body, 'ask');
   const y = document.createElement('button'); y.className = 'primary'; y.textContent = yesLabel;
   const n = document.createElement('button'); n.textContent = noLabel;
-  y.onclick = () => answer(true, yesLabel); n.onclick = () => answer(false, noLabel);
+  y.onclick = () => asReply(() => answer(true, yesLabel)); n.onclick = () => asReply(() => answer(false, noLabel));
   el.append(y, ' ', n);
   question = { el, yes, no };
 }
@@ -141,8 +194,11 @@ function zoomTo(s) {
   else if (follower) { follower.restart(sc.start); entered = null; wrongRun = 0; }
   scope = sc;
   resetFocus();
+  hideOffer();
   bud(`Here’s ${sc.label}.`, 'Play it as many times as you like and I’ll count the clean ones. When you play on, I’ll go with you.');
+  zoomAnimUntil = performance.now() + 700;
   redraw();
+  $('sheet').scrollIntoView({ block: 'start', behavior: 'smooth' });
   return true;
 }
 function resetFocus() { focus = { entered: false, passes: 0, clean: 0, rough: 0 }; }
@@ -156,6 +212,7 @@ function zoomOut(msg = 'Whole song.', body = 'Play from wherever you like; I’l
   redraw();
 }
 
+let zoomAnimUntil = 0;
 const curAbs = () => (follower && !follower.done ? follower.index : -1);
 
 // ---------- drawing ----------
@@ -210,13 +267,26 @@ function renderTab() {
   }
   const barAt = new Map();
   v.notes.forEach((n, i) => { let a0 = n.at[0].line; while (a0 > 0 && isTabLine(lines[a0 - 1])) a0--; if (!barAt.has(a0)) barAt.set(a0, v.bars[i]); });
+  // the bar you're in glows softly: the columns between its bar lines, on every string of that line
+  let glow = null;
+  if (cur >= 0 && playingIdx < 0 && v.notes[cur]) {
+    const { line, col } = v.notes[cur].at[0];
+    let a0 = line; while (a0 > 0 && isTabLine(lines[a0 - 1])) a0--;
+    let a1 = line; while (a1 + 1 < lines.length && isTabLine(lines[a1 + 1])) a1++;
+    const L = lines[line], c0 = L.lastIndexOf('|', col) + 1, e = L.indexOf('|', col);
+    glow = { a0, a1, c0, c1: e < 0 ? L.length - 1 : e - 1 };
+  }
   const out = [];
   lines.forEach((l, li) => {
     if (show && !show.has(li)) return;
     if (/^\[.*\]$/.test(l)) { out.push(`<span class="head">${l.slice(1, -1).replace(/[<>&]/g, esc)}</span>`); return; }
     if (barAt.has(li)) out.push(`<span class="barno">bar ${barAt.get(li)}</span>`);
     let html = '';
+    const g = glow && li >= glow.a0 && li <= glow.a1 ? glow : null;
+    let open = false;
     for (let c = 0; c < l.length; c++) {
+      if (g && c === g.c0) { html += '<span class="glow">'; open = true; }
+      if (open && c > g.c1) { html += '</span>'; open = false; }
       const m = marks.get(`${li}:${c}`);
       if (!m) { html += esc(l[c]); continue; }
       const i = m.i;
@@ -230,9 +300,10 @@ function renderTab() {
       html += `<span class="${cls.join(' ')}">${l.slice(c, c + m.len)}</span>`;
       c += m.len - 1;
     }
+    if (open) html += '</span>';
     out.push(html);
   });
-  $('tab').className = zoomed() ? 'zoom' : '';
+  $('tab').className = [zoomed() ? 'zoom' : '', performance.now() < zoomAnimUntil ? 'zoomin' : ''].join(' ').trim();
   $('tab').innerHTML = out.join('\n');
   const el = $('tab').querySelector('.cur') || $('tab').querySelector('.playing');
   if (el && !zoomed()) { const r = el.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
@@ -272,7 +343,36 @@ function sectionPassed(sec, fromStart) {
   // only bring something up once it's gone wrong a couple of times
   const rough = list.filter((c) => !c).length;
   const last = nudged.get(sec.name);
-  if (rough >= 2 && !r.clean && !(zoomed() && scope.name === sec.name) && (last == null || performance.now() - last > NUDGE_EVERY_SEC * 1000)) pendingNudge = sec.name;
+  if (rough >= 2 && !r.clean && !zoomed() && !offer && (last == null || performance.now() - last > NUDGE_EVERY_SEC * 1000)) {
+    nudged.set(sec.name, performance.now());
+    offerFocus(sec, at);
+  }
+}
+
+// ---------- the focus bubble ----------
+/** A part keeps slipping: offer (quietly, on the side) to focus on the bars where it slips. */
+function offerFocus(sec, slipAt) {
+  const tb = troubleBars(song, slipAt.filter((i) => i >= sec.start && i < sec.end));
+  const zoom = tb ? { kind: 'bars', from: tb[0], to: tb[1] } : { kind: 'part', name: sec.name };
+  const where = tb ? `${tb[0] === tb[1] ? `Bar ${tb[0]}` : `Bars ${tb[0]}–${tb[1]}`} in ${sec.name}` : sec.name;
+  $('bubbleT').textContent = `${where} keeps tripping you up.`;
+  $('bubbleS').textContent = 'Want to focus on it for a bit? Or just keep playing.';
+  $('bubble').style.setProperty('--life', BUBBLE_SEC + 's');
+  $('bubble').classList.remove('show'); void $('bubble').offsetWidth; $('bubble').classList.add('show');
+  offer = { zoom, where, timer: setTimeout(() => hideOffer(), BUBBLE_SEC * 1000) };
+  say(`${where} keeps tripping you up. Want to focus on it?`);
+}
+function hideOffer() {
+  if (!offer) return;
+  clearTimeout(offer.timer); offer = null;
+  $('bubble').classList.remove('show');
+}
+function takeOffer() {
+  const o = offer;
+  if (!o) return false;
+  hideOffer();
+  zoomTo(o.zoom);
+  return true;
 }
 
 function focusPassed() {
@@ -324,7 +424,9 @@ function onFollow(ev) {
 }
 
 function onDetectorEvent(ev) {
-  if (ev.type === 'noteon' && ev.note.technique === 'pick') { heard.push(ev.note.midi); if (heard.length > 12) heard.shift(); }
+  if (ev.type !== 'noteon') return;
+  lastNoteAt = performance.now();
+  if (ev.note.technique === 'pick') { heard.push(ev.note.midi); if (heard.length > 12) heard.shift(); checkCatch = true; }
 }
 
 /** Several wrong notes in a row: they probably jumped somewhere else. Find where. */
@@ -357,36 +459,55 @@ function wholeDone() {
   progress.wholeRun(); save();
   bud('That’s the end of the song. 🎉', 'Go again from anywhere whenever you like.', 'win');
   follower.restart(0); entered = null; skipped = new Set();
-  if (pendingNudge) setTimeout(onPause, 50);
   redraw();
 }
 
-/** You stopped for a moment: the only time it brings anything up on its own. */
-function onPause() {
-  pausedSeen = true;
-  if (!pendingNudge || question) return;
-  const name = pendingNudge; pendingNudge = null;
-  nudged.set(name, performance.now());
-  ask(`${name} has tripped you up a couple of times.`, 'Want to zoom in on it? Totally optional.',
-    () => zoomTo({ kind: 'part', name }), () => bud('No problem. Carry on.'), `Zoom in on ${name}`, 'Not now');
+/** Fell behind: the note-by-note check missed notes you did play. Catch up to where the last few notes say you are. */
+function tryCatchUp() {
+  if (!follower || follower.done || playback) return;
+  const i = follower.index;
+  const k = catchUp(heard, follower.expected, i);
+  if (k < 0) return;
+  const from = k - 3; // the notes it matched on: you played these
+  for (let j = i; j < k; j++) {
+    const st = follower.stats[j];
+    st.tries++;
+    if (j >= from) Object.assign(st, { hitTime: follower.det.time, located: true }); else st.missed = true;
+  }
+  follower.restart(k);
+  wrongRun = 0; lastHitAt = performance.now(); pausedSeen = false;
+  for (let j = i; j < k; j++) played(j);
+  if (follower.done) { onFollow({ type: 'done' }); return; }
+  redraw();
 }
 
 // ---------- voice ----------
-function onSpeech(text, alts) {
+function onSpeech(text, alts, typed = false) {
   let c = null;
   for (const t of alts && alts.length ? alts : [text]) { c = parseCommand(t, song); if (c) { text = t; break; } }
-  if (!c) { $('hearing').textContent = `heard “${text.trim()}” (not a request I know)`; return; }
+  const shown = (typed ? text.trim() : `“${text.trim()}”`).replace(/[<>&]/g, esc);
+  if (!c) {
+    if (!typed) { $('hearing').textContent = `heard “${text.trim()}” (not a request I know)`; return; }
+    addMsg('you', shown);
+    replying = true;
+    bud('Sorry, I didn’t get that.', 'Try “zoom in on riff 2”, “bars 5 to 8”, “whole song” or “how am I doing?”.');
+    replying = false;
+    return;
+  }
   $('hearing').textContent = '';
-  addMsg('you', `“${text.trim()}”`);
-  run(c);
+  addMsg('you', shown);
+  hush();
+  asReply(() => run(c));
 }
 
 function sectionStart() { return (sectionAt(song, Math.max(0, curAbs())) || { start: 0 }).start; }
 
 function run(c) {
   switch (c.cmd) {
-    case 'yes': if (!answer(true)) bud('Nothing to say yes to right now. Just play.'); break;
-    case 'no': if (!answer(false)) bud('OK.'); break;
+    case 'yes': if (!takeOffer() && !answer(true)) bud('Nothing to say yes to right now. Just play.'); break;
+    case 'no': if (offer) { hideOffer(); bud('No problem. Carry on.'); } else if (!answer(false)) bud('OK.'); break;
+    case 'mute': hush(); setVoiceReplies(false); bud('OK, text only from now on.', 'Say “talk to me” to hear me again.'); break;
+    case 'unmute': setVoiceReplies(true); bud('Sure, I’ll talk.', 'Only when you’re not playing.'); break;
     case 'whole': zoomOut(); break;
     case 'top':
       if (follower) { if (!onSong()) follow(view.notes, 0); else { follower.restart(zoomed() ? scope.start : 0); entered = null; skipped = new Set(); } }
@@ -397,7 +518,7 @@ function run(c) {
     case 'zoom': zoom(c); break;
     case 'hear': hear(false); break;
     case 'slow': hear(true); break;
-    case 'stop': stopPlayback(); bud('Stopped.'); redraw(); break;
+    case 'stop': hush(); stopPlayback(); bud('Stopped.', '', '', { speak: false }); redraw(); break;
     case 'progress': showProgress(); break;
     case 'timing': showTiming(); break;
     case 'next': case 'prev': step(c.cmd === 'next' ? 1 : -1); break;
@@ -486,7 +607,8 @@ async function hear(slow, whole = false) {
     sec = (60 / view.bpm) * (slow ? 1 / 0.6 : 1);
   }
   const what = whole ? 'the whole song' : zoomed() ? scope.label : (sectionAt(song, a) || {}).name || 'it';
-  bud(`Playing ${what}${slow ? ' slowly' : ''}${at ? ` in rhythm (${Math.round(60 / sec)} bpm)` : ''}…`, 'Press ▶ again to stop.');
+  hush();
+  bud(`Playing ${what}${slow ? ' slowly' : ''}${at ? ` in rhythm (${Math.round(60 / sec)} bpm)` : ''}…`, 'Say “stop” to stop.', '', { speak: false });
   muted = true; // the speakers aren't you playing
   playback = playNotes(ctx, list, {
     secPerNote: sec, beats,
@@ -494,7 +616,7 @@ async function hear(slow, whole = false) {
     onEnd: () => {
       playback = null; playingIdx = -1; muted = false;
       if (follower && listening) { follower.restart(a); entered = null; }
-      bud('Your turn.');
+      bud('Your turn.', '', '', { speak: false });
       redraw();
     },
   });
@@ -537,41 +659,46 @@ async function startMic() {
   node.port.onmessage = (e) => {
     const x = e.data;
     for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
-    follower.process(muted ? new Float32Array(x.length) : x);
+    // nothing goes in while the speakers are playing a demo or Buddy is talking (that isn't you)
+    follower.process(muted || speaking ? new Float32Array(x.length) : x);
+    if (checkCatch) { checkCatch = false; tryCatchUp(); }
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
   setInterval(() => {
-    if (listening && lastHitAt && !pausedSeen && !playback && performance.now() - lastHitAt > PAUSE_SEC * 1000) onPause();
-  }, 500);
+    if (listening && lastHitAt && !pausedSeen && !playback && performance.now() - lastHitAt > PAUSE_SEC * 1000) pausedSeen = true;
+    // a reply that waited for you to stop playing
+    if (sayLater && !playingNow() && !speaking && !playback) {
+      if (performance.now() - sayLater.at < SAY_STALE_SEC * 1000) speakNow(sayLater.t); else sayLater = null;
+    }
+  }, 300);
   listening = true;
   $('start').textContent = '🎙 Listening';
   $('start').disabled = true;
-  const v = listen(onSpeech, {
+  const v = listen((t, alts) => onSpeech(t, alts), {
     onInterim: (t) => { $('hearing').textContent = `hearing you… “${t.trim()}”`; },
-    onBlocked: () => { $('voiceState').textContent = '🎙 Voice is off (speech recognition was blocked). Clicking works too.'; },
+    onBlocked: () => { $('voiceState').textContent = '· voice blocked, type instead'; },
+    ignore: () => speaking || performance.now() < quietUntil,
   });
-  $('voiceState').innerHTML = v ? '<span class="on">🎙 Voice on</span> · just talk: “zoom in on riff 2”, “whole song”, “how am I doing?”'
-    : '🎙 This browser has no speech recognition (use Chrome or Edge for voice). Clicking works.';
-  bud('Listening. Play from anywhere.', 'I’ll follow along and keep track. Ask me to zoom in on a part whenever you like.');
+  $('voiceState').innerHTML = v ? '<span class="on">· 🎙 listening</span>' : '· no voice in this browser (use Chrome or Edge), type instead';
+  bud('Listening. Play from anywhere.', 'I’ll follow along and keep track. Ask me to zoom in on a part whenever you like.', '', { speak: true });
   redraw();
 }
 
 // ---------- buttons ----------
 document.addEventListener('click', (e) => {
   const t = e.target.closest('button');
-  if (t && t.dataset.part) { addMsg('you', `(clicked ${t.dataset.part})`); zoomTo({ kind: 'part', name: t.dataset.part }); }
+  if (t && t.dataset.part) { addMsg('you', `(clicked ${t.dataset.part})`); asReply(() => zoomTo({ kind: 'part', name: t.dataset.part })); }
 });
 $('start').onclick = startMic;
-$('whole').onclick = () => run({ cmd: 'whole' });
-$('hear').onclick = () => hear(false);
-$('slow').onclick = () => hear(true);
-$('hearAll').onclick = () => hear(false, true);
-$('top').onclick = () => run({ cmd: 'top' });
-$('skip').onclick = skipNote;
+$('mute').onclick = () => setVoiceReplies(!voiceReplies);
+$('say').onsubmit = (e) => { e.preventDefault(); const t = $('sayText').value.trim(); if (!t) return; $('sayText').value = ''; onSpeech(t, null, true); };
+$('bubbleYes').onclick = () => { addMsg('you', 'Dive in'); asReply(takeOffer); };
+$('bubbleNo').onclick = hideOffer;
+$('bubbleX').onclick = hideOffer;
 $('song').onchange = () => { history.replaceState(null, '', `?song=${encodeURIComponent(DEFS[$('song').value].title)}`); loadSong(+$('song').value); };
 
 loadSong(+$('song').value);
 { const v = document.querySelector('meta[name=version]'); if (v) $('ver').textContent = 'version ' + v.content; }
 
 // for tests in the browser
-window.__practice = { run, onSpeech, get scope() { return scope; }, get progress() { return progress; }, get follower() { return follower; }, get song() { return song; } };
+window.__practice = { run, onSpeech, offerFocus, get offer() { return offer; }, get speaking() { return speaking; }, get scope() { return scope; }, get progress() { return progress; }, get follower() { return follower; }, get song() { return song; } };
