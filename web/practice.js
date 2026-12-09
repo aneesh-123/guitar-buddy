@@ -198,6 +198,7 @@ function answer(yes, clickedLabel) {
 
 // ---------- scope (what's highlighted) ----------
 function zoomTo(s) {
+  pendingOut = null;
   stopPlayback();
   let sc = null;
   if (s.kind === 'part') {
@@ -229,6 +230,29 @@ function zoomTo(s) {
   redraw();
   $('sheet').scrollIntoView({ block: 'start', behavior: 'smooth' });
   return true;
+}
+/** Stretch the zoomed bit to include the bar of note `abs` (Aneesh: no sudden screen changes while he plays). */
+function growZoom(abs) {
+  const b = song.bars[abs];
+  const a0 = Math.min(song.bars[scope.start], b), b0 = Math.max(song.bars[scope.end - 1], b);
+  const r = barRange(song, a0, b0);
+  if (!r) return;
+  const sameStart = r.start === scope.start, wasIn = focus.entered;
+  scope = { kind: 'bars', ...r, label: a0 === b0 ? `Bar ${a0}` : `Bars ${a0}–${b0}`, grown: true };
+  resetFocus();
+  // a pass through the new, bigger bit still counts if you started it at its first note
+  focus.entered = sameStart && wasIn;
+  redraw();
+}
+/** Big screen changes (zooming out, jumping elsewhere) wait until you stop playing for a moment. */
+let pendingOut = null;
+function zoomOutLater(msg) { pendingOut = msg; }
+function onPause() {
+  pausedSeen = true;
+  if (pendingOut != null && zoomed()) { const m = pendingOut; pendingOut = null; zoomOut(m, ''); return; }
+  pendingOut = null;
+  // grown a long way past where you zoomed in: you're playing the song now, so show it all again
+  if (zoomed() && scope.grown && song.bars[scope.end - 1] - song.bars[scope.start] >= 8) zoomOut('You’ve been playing on, so I’ve zoomed back out to the whole song.', '');
 }
 function resetFocus() { focus = { entered: false, passes: 0, clean: 0, rough: 0 }; }
 
@@ -355,11 +379,9 @@ function played(abs) {
   if (zoomed()) {
     if (abs === scope.start) focus.entered = true;
     if (abs === scope.end - 1 && focus.entered) { focus.entered = false; focusPassed(); }
-    // played on past the zoomed bit (or went somewhere else): go with them
-    if (onSong() && (abs >= scope.end - 1 + MOVE_ON_NOTES || abs < scope.start - MOVE_ON_NOTES)) {
-      const sec = sectionAt(song, abs);
-      zoomOut(`You played on${sec ? ` into ${sec.name}` : ''}, so I zoomed back out.`, '');
-    }
+    // played on past the zoomed bit (or back before it): don't yank the screen away while
+    // you play; gently grow the zoom to take in the bar you're in. Anything bigger waits for a pause.
+    if (onSong() && (abs >= scope.end || abs < scope.start - MOVE_ON_NOTES)) growZoom(abs);
   }
 }
 
@@ -494,7 +516,7 @@ function findMe() {
   if (zoomed() && s0 === scope.start) focus.entered = true;
   if (zoomed() && onSong() && (k < scope.start || k > scope.end)) {
     const to = sectionAt(song, k);
-    zoomOut(`Looks like you moved${to ? ` to ${to.name}` : ''}, so I zoomed back out.`, '');
+    zoomOutLater(`Looks like you moved${to ? ` to ${to.name}` : ''}, so I zoomed back out.`);
   }
   redraw();
 }
@@ -790,7 +812,7 @@ async function startMic() {
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
   setInterval(() => {
-    if (listening && lastHitAt && !pausedSeen && !playback && performance.now() - lastHitAt > PAUSE_SEC * 1000) pausedSeen = true;
+    if (listening && lastHitAt && !pausedSeen && !playback && performance.now() - lastHitAt > PAUSE_SEC * 1000) onPause();
     // a reply that waited for you to stop playing
     if (sayLater && !playingNow() && !speaking && !playback) {
       if (performance.now() - sayLater.at < SAY_STALE_SEC * 1000) speakNow(sayLater.t); else sayLater = null;
