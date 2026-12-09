@@ -25,6 +25,26 @@ const BUBBLE_SEC = 20;        // an ignored focus offer fades after this long
 const SAY_STALE_SEC = 8;      // a reply that waited this long for you to stop playing isn't said any more
 const tuning = new TuningEstimator();
 
+// How the tab shows where you are (Aneesh is A/B testing these). Pick with the switch over the
+// tab or ?follow=steps|glide|flash; remembered in localStorage.
+//  steps: the old way. Waits on each note; the next note is lit and slips are marked.
+//  glide: doesn't wait on a note it didn't hear: if you play one of the next few, it steps over.
+//         The bar glows softly; correct notes flash; no slip marks.
+//  flash: tracks like glide but shows no position at all; only a flash on each note you get right.
+const FOLLOW_STYLES = {
+  steps: { label: 'Note by note', judgeAhead: 0, catchNeed: 3, catchAhead: 8, next: true, glow: true, slips: true, done: true },
+  glide: { label: 'Glide', judgeAhead: 2, catchNeed: 2, catchAhead: 6, next: false, glow: true, slips: false, done: true },
+  flash: { label: 'Just flashes', judgeAhead: 2, catchNeed: 2, catchAhead: 6, next: false, glow: false, slips: false, done: false },
+};
+const FLASH_MS = 700;
+let followStyle = (() => {
+  const q = new URLSearchParams(location.search).get('follow');
+  if (FOLLOW_STYLES[q]) { localStorage.setItem('gb-follow-style', q); return q; }
+  return FOLLOW_STYLES[localStorage.getItem('gb-follow-style')] ? localStorage.getItem('gb-follow-style') : 'glide';
+})();
+const FS = () => FOLLOW_STYLES[followStyle];
+const flashAt = new Map(); // note index -> when you got it right
+
 // ---------- songs ----------
 function installed() { try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch { return []; } }
 function install(def) {
@@ -104,7 +124,7 @@ function addMsg(who, html, mood = '') {
 function bud(title, body = '', mood = '', o = {}) {
   if (question) closeQuestion();
   const speakIt = o.speak ?? (replying || mood === 'ask' || mood === 'win');
-  if (speakIt) say(body && speakable(body).length < 160 ? `${title} ${body}` : title);
+  if (speakIt) say(title); // just the headline; the details are on screen
   return addMsg('bud', `${title}${body ? `<div class="sub">${body}</div>` : ''}`, mood);
 }
 
@@ -142,7 +162,11 @@ function speakNow(t) {
 }
 /** Something you did (said, typed, clicked) gets an answer out loud. */
 function asReply(fn) { replying = true; try { return fn(); } finally { replying = false; } }
-function hush() { sayLater = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+function hush() {
+  sayLater = null;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  if (speaking) { speaking = false; quietUntil = performance.now() + 500; $('talk').classList.remove('speaking'); }
+}
 function setVoiceReplies(on) {
   voiceReplies = on; localStorage.setItem('gb-voice-replies', on ? 'on' : 'off');
   $('mute').textContent = on ? '🔊 Replies aloud' : '🔇 Text only';
@@ -256,7 +280,8 @@ function renderTab() {
   const marks = new Map();
   v.notes.forEach((n, i) => n.at.forEach((a) => marks.set(`${a.line}:${a.col}`, { i, len: a.len })));
   const cur = listening ? curAbs() : -1;
-  const slipSet = new Set(follower && listening ? follower.stats.filter((s) => (s.wrong && s.wrong.length) || s.missed).map((s) => s.index) : []);
+  const fs = FS(), now = performance.now();
+  const slipSet = new Set(fs.slips && follower && listening ? follower.stats.filter((s) => (s.wrong && s.wrong.length) || s.missed).map((s) => s.index) : []);
   let show = null;
   if (zoomed() && onSong()) {
     show = new Set();
@@ -269,7 +294,7 @@ function renderTab() {
   v.notes.forEach((n, i) => { let a0 = n.at[0].line; while (a0 > 0 && isTabLine(lines[a0 - 1])) a0--; if (!barAt.has(a0)) barAt.set(a0, v.bars[i]); });
   // the bar you're in glows softly: the columns between its bar lines, on every string of that line
   let glow = null;
-  if (cur >= 0 && playingIdx < 0 && v.notes[cur]) {
+  if (fs.glow && cur >= 0 && playingIdx < 0 && v.notes[cur]) {
     const { line, col } = v.notes[cur].at[0];
     let a0 = line; while (a0 > 0 && isTabLine(lines[a0 - 1])) a0--;
     let a1 = line; while (a1 + 1 < lines.length && isTabLine(lines[a1 + 1])) a1++;
@@ -293,11 +318,15 @@ function renderTab() {
       const cls = ['n'];
       const inScope = !zoomed() || !onSong() || (i >= scope.start && i < scope.end);
       if (playingIdx >= 0) { if (i === playingIdx) cls.push('playing'); }
-      else if (i === cur) cls.push('cur');
-      else if (cur >= 0 && i < cur && follower.stats[i] && follower.stats[i].hitTime != null) cls.push('done');
+      else if (i === cur && fs.next) cls.push('cur');
+      else if (fs.done && cur >= 0 && i < cur && follower.stats[i] && follower.stats[i].hitTime != null) cls.push('done');
       if (slipSet.has(i) && i !== cur) cls.push('slip');
       if (!inScope) cls.push('out');
-      html += `<span class="${cls.join(' ')}">${l.slice(c, c + m.len)}</span>`;
+      // "got it": a short flash on a note you just played right (the delay keeps it going across redraws)
+      const age = playingIdx < 0 && flashAt.has(i) ? now - flashAt.get(i) : Infinity;
+      const st = age < FLASH_MS ? ` style="animation-delay:-${Math.round(age)}ms"` : '';
+      if (age < FLASH_MS) cls.push('flash');
+      html += `<span class="${cls.join(' ')}"${st}>${l.slice(c, c + m.len)}</span>`;
       c += m.len - 1;
     }
     if (open) html += '</span>';
@@ -305,7 +334,7 @@ function renderTab() {
   });
   $('tab').className = [zoomed() ? 'zoom' : '', performance.now() < zoomAnimUntil ? 'zoomin' : ''].join(' ').trim();
   $('tab').innerHTML = out.join('\n');
-  const el = $('tab').querySelector('.cur') || $('tab').querySelector('.playing');
+  const el = $('tab').querySelector('.cur') || $('tab').querySelector('.glow') || $('tab').querySelector('.playing');
   if (el && !zoomed()) { const r = el.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
 }
 
@@ -384,7 +413,7 @@ function focusPassed() {
   const tm = timingIn(view, follower.stats, scope.start, scope.end, skipped);
   noteTiming(scope.label, tm);
   const tw = tm ? `Timing: ${timingWords(tm)}.` : '';
-  if (clean) bud(`✓ Clean pass through ${scope.label}${focus.clean > 1 ? ` (${focus.clean} in a row)` : ''}.`, [focus.clean === 3 ? 'That looks solid. Play on whenever you want.' : '', tw].filter(Boolean).join(' '), 'win');
+  if (clean) bud(`✓ Clean pass through ${scope.label}${focus.clean > 1 ? ` (${focus.clean} in a row)` : ''}.`, [focus.clean === 3 ? 'That looks solid. Play on whenever you want.' : '', tw].filter(Boolean).join(' '), 'win', { speak: focus.clean === 3 });
   else if (tw && focus.rough !== 2) bud(`Pass through ${scope.label}: a couple of shaky notes (dotted).`, tw);
   else if (focus.rough === 2) ask(`${scope.label} is still a bit shaky.`, 'Want to hear it slowly?', () => hear(true), () => bud('OK. It’s up to you.'), 'Play it slowly', 'No thanks');
   else bud(`Pass through ${scope.label}: a couple of shaky notes (dotted).`);
@@ -400,11 +429,15 @@ function noteTiming(label, tm) {
 
 function onFollow(ev) {
   if (ev.type === 'hit') {
+    if (speaking) hush(); // you're playing: Buddy stops talking at once
     wrongRun = 0; lastHitAt = performance.now(); pausedSeen = false;
+    flashAt.set(ev.index, lastHitAt);
     played(ev.index);
   } else if (ev.type === 'missed') {
     played(ev.index);
   } else if (ev.type === 'wrong') {
+    // while Buddy talks the mic stays on, but its voice isn't you playing a wrong note
+    if (speaking || performance.now() < quietUntil) { const st = follower.stats[ev.index]; if (st && st.wrong.length) st.wrong.pop(); return; }
     // went back to the start of the zoomed bit? pick it up there right away
     const first = zoomed() ? view.notes[scope.start] : null;
     if (first && curAbs() !== scope.start && (first.midi === ev.heardMidi || (first.chord && first.chord.includes(ev.heardMidi)))) {
@@ -425,6 +458,12 @@ function onFollow(ev) {
 
 function onDetectorEvent(ev) {
   if (ev.type !== 'noteon') return;
+  if (speaking) {
+    // Buddy's voice comes through the mic too: only a note that fits what's next in the tab is you
+    const m = ev.note.midi, next = follower ? follower.expected.slice(follower.index, follower.index + 4) : [];
+    if (!next.some((n) => n.midi === m || Math.abs(n.midi - m) === 12 || (n.chord && n.chord.includes(m)))) return;
+    hush();
+  }
   lastNoteAt = performance.now();
   if (ev.note.technique === 'pick') { heard.push(ev.note.midi); if (heard.length > 12) heard.shift(); checkCatch = true; }
 }
@@ -457,7 +496,7 @@ function findMe() {
 
 function wholeDone() {
   progress.wholeRun(); save();
-  bud('That’s the end of the song. 🎉', 'Go again from anywhere whenever you like.', 'win');
+  bud('That’s the end of the song. 🎉', 'Go again from anywhere whenever you like.', 'win', { speak: false });
   follower.restart(0); entered = null; skipped = new Set();
   redraw();
 }
@@ -466,13 +505,15 @@ function wholeDone() {
 function tryCatchUp() {
   if (!follower || follower.done || playback) return;
   const i = follower.index;
-  const k = catchUp(heard, follower.expected, i);
+  const fs = FS();
+  const k = catchUp(heard, follower.expected, i, { need: fs.catchNeed, ahead: fs.catchAhead });
   if (k < 0) return;
-  const from = k - 3; // the notes it matched on: you played these
+  const from = k - fs.catchNeed; // the notes it matched on: you played these
   for (let j = i; j < k; j++) {
     const st = follower.stats[j];
     st.tries++;
-    if (j >= from) Object.assign(st, { hitTime: follower.det.time, located: true }); else st.missed = true;
+    if (j >= from) { Object.assign(st, { hitTime: follower.det.time, located: true }); flashAt.set(j, performance.now()); }
+    else if (fs.slips) st.missed = true; else st.unheard = true;
   }
   follower.restart(k);
   wrongRun = 0; lastHitAt = performance.now(); pausedSeen = false;
@@ -653,14 +694,15 @@ async function startMic() {
   ctx.createMediaStreamSource(stream).connect(node);
   let peak = 0;
   follower = new TabFollower({ sampleRate: ctx.sampleRate, expected: view.notes, tuning,
-    onEvent: (ev) => { if (ev.type === 'hit') noteLevel(ev.time); onFollow(ev); }, detector: { aboveNoiseDb: 10 } });
+    onEvent: (ev) => { if (ev.type === 'hit') noteLevel(ev.time); onFollow(ev); }, detector: { aboveNoiseDb: 10 }, judgeAhead: FS().judgeAhead });
   follower.det.onEvent = onDetectorEvent;
   if (zoomed()) follower.restart(scope.start);
   node.port.onmessage = (e) => {
     const x = e.data;
     for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
-    // nothing goes in while the speakers are playing a demo or Buddy is talking (that isn't you)
-    follower.process(muted || speaking ? new Float32Array(x.length) : x);
+    // nothing goes in while the speakers play a demo. While Buddy talks the mic stays on, so
+    // you can cut in by playing (it stops talking); its voice is kept out in onFollow/onDetectorEvent.
+    follower.process(muted ? new Float32Array(x.length) : x);
     if (checkCatch) { checkCatch = false; tryCatchUp(); }
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
@@ -691,6 +733,15 @@ document.addEventListener('click', (e) => {
 });
 $('start').onclick = startMic;
 $('mute').onclick = () => setVoiceReplies(!voiceReplies);
+function setFollowStyle(k) {
+  followStyle = k; localStorage.setItem('gb-follow-style', k);
+  if (follower) follower.o.judgeAhead = FS().judgeAhead;
+  for (const b of $('followStyle').querySelectorAll('button')) b.classList.toggle('on', b.dataset.style === k);
+  if (song) redraw();
+}
+$('followStyle').innerHTML = Object.entries(FOLLOW_STYLES).map(([k, v]) => `<button data-style="${k}">${v.label}</button>`).join('');
+$('followStyle').onclick = (e) => { const b = e.target.closest('button'); if (b) setFollowStyle(b.dataset.style); };
+setFollowStyle(followStyle);
 $('say').onsubmit = (e) => { e.preventDefault(); const t = $('sayText').value.trim(); if (!t) return; $('sayText').value = ''; onSpeech(t, null, true); };
 $('bubbleYes').onclick = () => { addMsg('you', 'Dive in'); asReply(takeOffer); };
 $('bubbleNo').onclick = hideOffer;
@@ -701,4 +752,4 @@ loadSong(+$('song').value);
 { const v = document.querySelector('meta[name=version]'); if (v) $('ver').textContent = 'version ' + v.content; }
 
 // for tests in the browser
-window.__practice = { run, onSpeech, offerFocus, get offer() { return offer; }, get speaking() { return speaking; }, get scope() { return scope; }, get progress() { return progress; }, get follower() { return follower; }, get song() { return song; } };
+window.__practice = { run, onSpeech, setFollowStyle, get followStyle() { return followStyle; }, offerFocus, get offer() { return offer; }, get speaking() { return speaking; }, get scope() { return scope; }, get progress() { return progress; }, get follower() { return follower; }, get song() { return song; } };

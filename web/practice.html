@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="version" content="202612090256">
+<meta name="version" content="202612090523">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guitar Buddy · Practice</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -79,7 +79,12 @@
 
   /* tab */
   #sheet { padding:8px 22px 22px; }
-  #mode { font-size:14px; color:var(--muted); padding:14px 0 6px; min-height:22px; border-bottom:1px solid var(--line); margin-bottom:6px; }
+  #sheetHead { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 0 6px; border-bottom:1px solid var(--line); margin-bottom:6px; }
+  #mode { flex:1; font-size:14px; color:var(--muted); min-height:22px; }
+  .seg { display:inline-flex; background:var(--surface2); border-radius:999px; padding:3px; gap:2px; }
+  .seg button { border:0; background:transparent; padding:6px 11px; font-size:12.5px; border-radius:999px; color:var(--muted); }
+  .seg button:hover { background:transparent; color:var(--fg); }
+  .seg button.on { background:var(--surface); color:var(--fg); font-weight:600; box-shadow:0 1px 3px rgba(0,0,0,.12); }
   #mode:empty::before { content:'Following the whole song'; }
   #mode b { color:var(--fg); font-weight:600; }
   #rhythm { font-size:14px; color:var(--muted); min-height:0; padding:2px 0 4px; }
@@ -94,6 +99,8 @@
   #tab span.n.slip { text-decoration:underline wavy var(--warn); text-underline-offset:4px; text-decoration-thickness:1px; }
   #tab span.n.cur { color:var(--cur); font-weight:700; }
   /* soft glow over the bar you're in (instead of a hard cursor on one note) */
+  #tab span.n.flash { animation:gotit .7s ease-out both; border-radius:4px; }
+  @keyframes gotit { 0% { background:var(--ok); color:var(--bg); box-shadow:0 0 0 3px var(--ok); } 100% { background:transparent; box-shadow:0 0 0 3px transparent; } }
   #tab .glow { background:color-mix(in srgb, var(--accent) 13%, var(--surface)); box-shadow:0 0 0 1px color-mix(in srgb, var(--accent) 13%, var(--surface)); border-radius:3px; }
   #tab.zoom .glow { box-shadow:0 0 0 2px color-mix(in srgb, var(--accent) 13%, var(--surface)); }
   #tab.zoomin { animation:zoomin .6s ease-out; }
@@ -178,7 +185,7 @@
     <div id="parts"></div>
   </div>
   <div id="sheet" class="card">
-    <div id="mode"></div>
+    <div id="sheetHead"><div id="mode"></div><div id="followStyle" class="seg" title="How the tab shows where you are"></div></div>
     <div id="rhythm"></div>
     <pre id="tab"></pre>
   </div>
@@ -207,7 +214,7 @@
   <div class="row"><button class="primary" id="bubbleYes">Dive in</button><button id="bubbleNo">Not now</button></div>
   <div class="timer"><i></i></div>
 </div>
-<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612090256","../src/compare.js":"../src/compare.js?v=202612090256","../src/detector.js":"../src/detector.js?v=202612090256","../src/fft.js":"../src/fft.js?v=202612090256","../src/follow.js":"../src/follow.js?v=202612090256","../src/index.js":"../src/index.js?v=202612090256","../src/lesson.js":"../src/lesson.js?v=202612090256","../src/notes.js":"../src/notes.js?v=202612090256","../src/practice.js":"../src/practice.js?v=202612090256","../src/rhythm.js":"../src/rhythm.js?v=202612090256","../src/riff.js":"../src/riff.js?v=202612090256","../src/sections.js":"../src/sections.js?v=202612090256","../src/spectral.js":"../src/spectral.js?v=202612090256","../src/tab.js":"../src/tab.js?v=202612090256","../src/tuning.js":"../src/tuning.js?v=202612090256","../src/videosync.js":"../src/videosync.js?v=202612090256","../src/wav.js":"../src/wav.js?v=202612090256","../src/yin.js":"../src/yin.js?v=202612090256","./app.js":"./app.js?v=202612090256","./basicpitch.js":"./basicpitch.js?v=202612090256","./follow.js":"./follow.js?v=202612090256","./fretboard.js":"./fretboard.js?v=202612090256","./lesson.js":"./lesson.js?v=202612090256","./play.js":"./play.js?v=202612090256","./playback.js":"./playback.js?v=202612090256","./practice.js":"./practice.js?v=202612090256","./quality-worklet.js":"./quality-worklet.js?v=202612090256","./rhythms.js":"./rhythms.js?v=202612090256","./secondear.js":"./secondear.js?v=202612090256","./single.js":"./single.js?v=202612090256","./songs.js":"./songs.js?v=202612090256","./train.js":"./train.js?v=202612090256","./tune.js":"./tune.js?v=202612090256","./video.js":"./video.js?v=202612090256","./voice.js":"./voice.js?v=202612090256"}}</script>
-<script type="module" src="practice.js?v=202612090256"></script>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612090523","../src/compare.js":"../src/compare.js?v=202612090523","../src/detector.js":"../src/detector.js?v=202612090523","../src/fft.js":"../src/fft.js?v=202612090523","../src/follow.js":"../src/follow.js?v=202612090523","../src/index.js":"../src/index.js?v=202612090523","../src/lesson.js":"../src/lesson.js?v=202612090523","../src/notes.js":"../src/notes.js?v=202612090523","../src/practice.js":"../src/practice.js?v=202612090523","../src/rhythm.js":"../src/rhythm.js?v=202612090523","../src/riff.js":"../src/riff.js?v=202612090523","../src/sections.js":"../src/sections.js?v=202612090523","../src/spectral.js":"../src/spectral.js?v=202612090523","../src/tab.js":"../src/tab.js?v=202612090523","../src/tuning.js":"../src/tuning.js?v=202612090523","../src/videosync.js":"../src/videosync.js?v=202612090523","../src/wav.js":"../src/wav.js?v=202612090523","../src/yin.js":"../src/yin.js?v=202612090523","./app.js":"./app.js?v=202612090523","./basicpitch.js":"./basicpitch.js?v=202612090523","./follow.js":"./follow.js?v=202612090523","./fretboard.js":"./fretboard.js?v=202612090523","./lesson.js":"./lesson.js?v=202612090523","./play.js":"./play.js?v=202612090523","./playback.js":"./playback.js?v=202612090523","./practice.js":"./practice.js?v=202612090523","./quality-worklet.js":"./quality-worklet.js?v=202612090523","./rhythms.js":"./rhythms.js?v=202612090523","./secondear.js":"./secondear.js?v=202612090523","./single.js":"./single.js?v=202612090523","./songs.js":"./songs.js?v=202612090523","./train.js":"./train.js?v=202612090523","./tune.js":"./tune.js?v=202612090523","./video.js":"./video.js?v=202612090523","./voice.js":"./voice.js?v=202612090523"}}</script>
+<script type="module" src="practice.js?v=202612090523"></script>
 </body>
 </html>

@@ -257,3 +257,19 @@ for (const name of ['Luma Theme', 'Dracula']) {
     assert.equal(bad.length, 0, bad.map((e) => `${e.type} at ${e.index + 1}`).join(', '));
   });
 }
+
+test('glide: a note it never hears (misheard or skipped) is stepped over when the next one is played', () => {
+  const { audio, expected } = playTab(RIFF_A, { seed: 2 });
+  // the tab says one more note than was played, at position 3: nothing will match it
+  const ghost = { ...expected[3], midi: expected[3].midi + 5, technique: 'pick' };
+  const exp = [...expected.slice(0, 3), ghost, ...expected.slice(3)].map((n, index) => ({ ...n, index }));
+  const f = new TabFollower({ sampleRate: 48000, expected: exp, judgeAhead: 2, resync: false });
+  for (let i = 0; i < audio.length; i += 128) f.process(audio.subarray(i, i + 128));
+  assert.ok(f.done, `stuck at note ${f.index + 1}`);
+  assert.equal(f.stats[3].unheard, true);
+  assert.equal(f.stats.filter((s) => s.unheard).length, 1);
+  // without glide (and without the old resync) it waits on that note
+  const g = new TabFollower({ sampleRate: 48000, expected: exp, resync: false });
+  for (let i = 0; i < audio.length; i += 128) g.process(audio.subarray(i, i + 128));
+  assert.equal(g.index, 3);
+});
