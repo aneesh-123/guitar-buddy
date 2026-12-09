@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can it hear buzz and timing? (experiment)</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --muted:#666; --line:#ddd; --ok:#0a7d32; --cur:#1a5fd0; --panel:#f6f6f6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#151515; --fg:#eee; --muted:#999; --line:#333; --ok:#5fd38a; --cur:#8ab4ff; --panel:#1f1f1f; } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:16px/1.45 system-ui, sans-serif; margin:0 auto; max-width:760px; padding:16px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .muted { color:var(--muted); }
+  button { font:inherit; padding:8px 16px; margin:4px 8px 4px 0; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--fg); cursor:pointer; }
+  button.primary { background:var(--cur); border-color:var(--cur); color:#fff; font-weight:700; }
+  button:disabled { opacity:.5; cursor:default; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:12px 0; }
+  #say { font-size:24px; font-weight:700; margin:4px 0; }
+  #beat { font-size:40px; font-weight:800; min-height:52px; color:var(--cur); }
+  #meter { display:inline-block; width:120px; height:8px; background:var(--line); vertical-align:middle; border-radius:4px; overflow:hidden; } #meterFill { height:8px; width:0; background:var(--ok); }
+  ol { padding-left:20px; } li.done { color:var(--ok); } li.now { font-weight:700; }
+</style>
+</head>
+<body>
+<h1>Can it hear buzz and timing?</h1>
+<p class="muted" style="margin-top:0">An experiment, about 3 minutes. You play the same note in different ways along with a click, then save one file and send it to Claude. Use your laptop speakers if you can (not headphones), so the click ends up in the recording too.</p>
+
+<div class="panel">
+  <div class="muted" id="step">Press Start to allow the mic.</div>
+  <div id="say">Ready when you are</div>
+  <div id="how"></div>
+  <div id="beat"></div>
+  <button id="start" class="primary">Start</button>
+  <button id="go" class="primary" hidden>Record this part</button>
+  <button id="redo" hidden>Redo this part</button>
+  <button id="next" hidden>Next part</button>
+  <button id="save" hidden>Save file</button>
+  <span id="meter" title="Mic level"><div id="meterFill"></div></span>
+</div>
+
+<ol id="list"></ol>
+<p class="muted">Each part: 4 clicks to count you in, then play one note on each of the next 8 clicks. Tempo 70 BPM.</p>
+
+<script type="module">
+const BPM = 70, COUNT_IN = 4, NOTES = 8, BEAT = 60 / BPM;
+const PARTS = [
+  { id:'clean-G5',  say:'Clean, on the click', how:'G string, 5th fret. Finger right behind the fret, press firmly. One note on each click.' },
+  { id:'buzzy-G5',  say:'Buzzy, on the click', how:'Same note, but put your finger back near the <b>middle</b> of the fret space and press lightly, so it buzzes a bit. One note on each click.' },
+  { id:'muted-G5',  say:'Muffled, on the click', how:'Same note, barely touching the string, so it sounds dull or dead. One note on each click.' },
+  { id:'late-G5',   say:'Clean, a little LATE', how:'Same note, clean, but play each one a touch <b>after</b> the click. Not a lot, just noticeably behind.' },
+  { id:'early-G5',  say:'Clean, a little EARLY', how:'Same note, clean, but play each one a touch <b>before</b> the click.' },
+  { id:'clean-B3',  say:'Clean, another string', how:'B string, 3rd fret. Clean, firmly behind the fret, on the click.' },
+  { id:'buzzy-B3',  say:'Buzzy, another string', how:'B string, 3rd fret again, finger back near the middle of the fret space, light pressure so it buzzes. On the click.' },
+];
+const $ = id => document.getElementById(id);
+let ctx, sr, takes = {}, i = 0, chunks = null, busy = false;
+
+function drawList() {
+  $('list').innerHTML = PARTS.map((p, k) => `<li class="${takes[p.id] ? 'done' : k === i ? 'now' : ''}">${p.say}${takes[p.id] ? ' ✓' : ''}</li>`).join('');
+}
+function show() {
+  const p = PARTS[i];
+  $('step').textContent = `Part ${i + 1} of ${PARTS.length}`;
+  $('say').textContent = p.say; $('how').innerHTML = p.how; $('beat').textContent = '';
+  $('go').hidden = !!takes[p.id]; $('redo').hidden = !takes[p.id];
+  $('next').hidden = !takes[p.id] || i === PARTS.length - 1;
+  $('save').hidden = !Object.keys(takes).length;
+  drawList();
+}
+function click(t, accent) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.value = accent ? 2400 : 1800;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.6, t + 0.001); g.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.04);
+}
+
+$('start').onclick = async () => {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+  ctx = new AudioContext(); sr = ctx.sampleRate;
+  await ctx.audioWorklet.addModule('quality-worklet.js');
+  const tap = new AudioWorkletNode(ctx, 'quality-tap');
+  ctx.createMediaStreamSource(stream).connect(tap);
+  let level = 0;
+  tap.port.onmessage = e => {
+    const { frame, data } = e.data;
+    let m = 0; for (const v of data) m = Math.max(m, Math.abs(v)); level = Math.max(m, level * 0.9);
+    if (chunks) chunks.push({ frame, data });
+  };
+  setInterval(() => { $('meterFill').style.width = Math.min(100, level * 140) + '%'; }, 60);
+  $('start').hidden = true; show();
+};
+
+async function record() {
+  if (busy) return; busy = true;
+  const p = PARTS[i];
+  ['go','redo','next','save'].forEach(b => $(b).disabled = true);
+  chunks = [];
+  const t0 = ctx.currentTime + 0.6, clicks = [];
+  for (let b = 0; b < COUNT_IN + NOTES; b++) { const t = t0 + b * BEAT; click(t, b === 0 || b === COUNT_IN); clicks.push(Math.round(t * sr)); }
+  const end = t0 + (COUNT_IN + NOTES) * BEAT + 0.8;
+  const tick = setInterval(() => {
+    const b = Math.floor((ctx.currentTime - t0) / BEAT);
+    $('beat').textContent = b < 0 ? '' : b < COUNT_IN ? `${b + 1}…` : b < COUNT_IN + NOTES ? `play ${b - COUNT_IN + 1}` : 'done';
+  }, 30);
+  await new Promise(r => setTimeout(r, (end - ctx.currentTime) * 1000));
+  clearInterval(tick);
+  const got = chunks; chunks = null;
+  const first = got[0].frame, len = got.at(-1).frame + got.at(-1).data.length - first;
+  const pcm = new Float32Array(len); for (const c of got) pcm.set(c.data, c.frame - first);
+  takes[p.id] = { pcm, clicks: clicks.map(f => f - first), countIn: COUNT_IN, bpm: BPM, part: p.id, how: p.how.replace(/<[^>]+>/g, '') };
+  ['go','redo','next','save'].forEach(b => $(b).disabled = false);
+  busy = false; show();
+}
+$('go').onclick = record;
+$('redo').onclick = () => { delete takes[PARTS[i].id]; show(); record(); };
+$('next').onclick = () => { i = Math.min(PARTS.length - 1, i + 1); show(); };
+
+$('save').onclick = () => {
+  const gap = Math.round(sr), parts = [], pieces = [];
+  let at = 0;
+  for (const p of PARTS) {
+    const t = takes[p.id]; if (!t) continue;
+    parts.push({ part: t.part, how: t.how, bpm: t.bpm, countIn: t.countIn, start: at, length: t.pcm.length, clicks: t.clicks.map(c => c + at) });
+    pieces.push(t.pcm); at += t.pcm.length + gap;
+  }
+  const total = at - gap, pcm = new Float32Array(total);
+  let o = 0; for (const x of pieces) { pcm.set(x, o); o += x.length + gap; }
+  const meta = new TextEncoder().encode(JSON.stringify({ app: 'guitar-buddy quality test', sampleRate: sr, outputLatency: ctx.outputLatency || null, baseLatency: ctx.baseLatency || null, ua: navigator.userAgent, parts }));
+  const metaLen = meta.length + (meta.length & 1);
+  const buf = new ArrayBuffer(44 + total * 2 + 8 + metaLen), v = new DataView(buf);
+  const str = (p, s) => { for (let k = 0; k < s.length; k++) v.setUint8(p + k, s.charCodeAt(k)); };
+  str(0, 'RIFF'); v.setUint32(4, buf.byteLength - 8, true); str(8, 'WAVE');
+  str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, 'data'); v.setUint32(40, total * 2, true);
+  for (let k = 0; k < total; k++) v.setInt16(44 + k * 2, Math.max(-1, Math.min(1, pcm[k])) * 32767, true);
+  const m = 44 + total * 2; str(m, 'gbqm'); v.setUint32(m + 4, meta.length, true); new Uint8Array(buf, m + 8).set(meta);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  a.download = `guitar-buddy-quality-${new Date().toISOString().slice(0, 10)}.wav`; a.click();
+  $('step').textContent = 'Saved. Send that file to Claude in the chat.';
+};
+</script>
+</body>
+</html>
