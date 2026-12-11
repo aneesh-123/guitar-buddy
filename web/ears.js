@@ -6,7 +6,8 @@ import { listen } from './voice.js';
 
 const SR16 = 16000;
 const KEEP_SEC = 15;      // mic audio kept for cutting out what you said
-const PREROLL_SEC = 1.6;  // the browser notices speech this late, so start the clip earlier
+const PREROLL_SEC = 1.6;
+const GAP_MS = 1100;      // this long with no new words = you finished the sentence  // the browser notices speech this late, so start the clip earlier
 
 /** Average-then-pick resampler to 16 kHz (Whisper's rate). */
 export function to16k(x, sr) {
@@ -71,20 +72,38 @@ export function startEars(o) {
       const id = nextId++;
       waiting.set(id, resolve);
       worker.postMessage({ type: 'transcribe', id, audio }, [audio.buffer]);
-      setTimeout(() => { if (waiting.has(id)) { waiting.delete(id); resolve(null); } }, 8000);
+      setTimeout(() => { if (waiting.has(id)) { waiting.delete(id); resolve(null); } }, 12000);
     });
   }
 
-  const v = listen(async (text, alts) => {
+  // The browser cuts a sentence into pieces at every little pause. Gather the pieces until you've
+  // been quiet for GAP_MS, then hand over the whole sentence (and Whisper hears the whole clip).
+  let parts = [], altsAll = [], interim = '', flushTimer = null;
+  const soFar = () => [...parts, interim].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  const later = (ms = GAP_MS) => { clearTimeout(flushTimer); flushTimer = setTimeout(flush, ms); };
+  async function flush() {
+    flushTimer = null;
+    if (interim) parts.push(interim); // the browser never finalised the last piece
+    const text = parts.join(' ').replace(/\s+/g, ' ').trim();
+    const alts = altsAll.length ? altsAll : [text];
     const start = segStart != null ? segStart - PREROLL_SEC * sr : written - 3 * sr;
-    segStart = null;
+    parts = []; altsAll = []; interim = ''; segStart = null;
+    if (!text) return;
     if (!ready) { o.onText(text, alts, 'browser'); return; }
     const audio = to16k(clip(Math.round(start)), sr);
     const w = cleanText(await transcribe(audio));
     if (!w) { o.onText(text, alts, 'browser'); return; }
     o.onText(w, [w, ...alts.filter((a) => a && a.trim().toLowerCase() !== w.toLowerCase())], 'whisper');
+  }
+  const v = listen((text, alts) => {
+    parts.push(text.trim()); interim = '';
+    // other versions of the whole sentence so far: earlier pieces + each alternative of this piece
+    const before = parts.slice(0, -1).join(' ');
+    altsAll = [soFar(), ...alts.slice(1).map((a) => `${before} ${a}`.trim())];
+    if (o.onInterim) o.onInterim(soFar());
+    later();
   }, {
-    onInterim: (t) => { if (segStart == null) segStart = written; if (o.onInterim) o.onInterim(t); },
+    onInterim: (t) => { if (segStart == null) segStart = written; interim = t.trim(); if (o.onInterim) o.onInterim(soFar()); later(GAP_MS + 2000); }, // still talking: wait for the browser's final words
     onBlocked: o.onBlocked,
     ignore: o.ignore,
   });
