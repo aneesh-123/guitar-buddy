@@ -15,6 +15,7 @@ import { RHYTHMS } from './rhythms.js';
 import { playNotes } from './playback.js';
 import { startEars } from './ears.js';
 import { think, hasKey, getKey, setKey, whyFailed } from './brain.js';
+import { Lesson, TEACH_STYLES, passScore, struggleSpot } from '../src/teach.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'gb-practice-songs';
@@ -43,7 +44,20 @@ let followStyle = (() => {
   if (FOLLOW_STYLES[q]) { localStorage.setItem('gb-follow-style', q); return q; }
   return FOLLOW_STYLES[localStorage.getItem('gb-follow-style')] ? localStorage.getItem('gb-follow-style') : 'glide';
 })();
-const FS = () => FOLLOW_STYLES[followStyle];
+const FS = () => (lesson && lesson.wait ? FOLLOW_STYLES.steps : FOLLOW_STYLES[followStyle]);
+
+// How teaching mode teaches (Aneesh is trying these out): switch over the tab, ?teach=coach|copy|wait.
+let teachStyle = (() => {
+  const q = new URLSearchParams(location.search).get('teach');
+  if (TEACH_STYLES[q]) { localStorage.setItem('gb-teach-style', q); return q; }
+  return TEACH_STYLES[localStorage.getItem('gb-teach-style')] ? localStorage.getItem('gb-teach-style') : 'coach';
+})();
+let lesson = null;       // teaching mode (src/teach.js), or null
+let ghost = null;        // wait-for-me's moving cursor: {tempo, t0, idx, raf}
+let quietJobs = [];      // things that wait until you've stopped playing: {fn, quietMs}
+let runNo = 0;           // counts runs (a pause or the end of the song starts a new one)
+let partPasses = new Map(); // part -> [{run, bars, rough}] this session, for spotting a real struggle
+let pendingOffer = null; // a focus offer waiting for a pause
 const flashAt = new Map(); // note index -> when you got it right
 
 // ---------- songs ----------
@@ -111,7 +125,7 @@ function loadSong(i) {
   song = buildSong(def);
   let saved = null; try { saved = JSON.parse(localStorage.getItem('gb-practice:' + def.title)); } catch { /* fresh */ }
   progress = new Progress(saved);
-  recent = new Map(); nudged = new Map(); hideOffer(); slipBars = new Map(); transcript = []; timing = new Map(); $('rhythm').textContent = '';
+  recent = new Map(); nudged = new Map(); hideOffer(); endLesson(); partPasses = new Map(); pendingOffer = null; slipBars = new Map(); transcript = []; timing = new Map(); $('rhythm').textContent = '';
   $('log').innerHTML = '';
   view = song;
   scope = { kind: 'whole', start: 0, end: song.notes.length, label: 'Whole song' };
@@ -224,8 +238,9 @@ function answer(yes, clickedLabel) {
 }
 
 // ---------- scope (what's highlighted) ----------
-function zoomTo(s) {
+function zoomTo(s, o = {}) {
   pendingOut = null;
+  if (!o.keepLesson) endLesson();
   stopPlayback();
   let sc = null;
   if (s.kind === 'part') {
@@ -252,7 +267,7 @@ function zoomTo(s) {
   scope = sc;
   resetFocus();
   hideOffer();
-  bud(`Here’s ${sc.label}.`, 'Play it as many times as you like and I’ll count the clean ones. When you play on, I’ll go with you.');
+  if (!o.quiet) bud(`Here’s ${sc.label}.`, 'Play it as many times as you like and I’ll count the clean ones. When you play on, I’ll go with you.');
   zoomAnimUntil = performance.now() + 700;
   redraw();
   $('sheet').scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -276,6 +291,8 @@ let pendingOut = null;
 function zoomOutLater(msg) { pendingOut = msg; }
 function onPause() {
   pausedSeen = true;
+  runNo++;
+  if (pendingOffer && !zoomed() && !lesson) { const o = pendingOffer; pendingOffer = null; showOffer(o); }
   if (pendingOut != null && zoomed()) { const m = pendingOut; pendingOut = null; zoomOut(m, ''); return; }
   pendingOut = null;
   // grown a long way past where you zoomed in: you're playing the song now, so show it all again
@@ -285,6 +302,7 @@ function resetFocus() { focus = { entered: false, passes: 0, clean: 0, rough: 0 
 
 /** Back to the whole song, staying wherever you are (you can start anywhere). */
 function zoomOut(msg = 'Whole song.', body = 'Play from wherever you like; I’ll find you.') {
+  endLesson();
   if (!onSong()) { view = song; if (follower) follow(song.notes, 0); }
   scope = { kind: 'whole', start: 0, end: song.notes.length, label: 'Whole song' };
   resetFocus();
@@ -305,10 +323,12 @@ function renderMode() {
   const at = listening ? curAbs() : -1;
   const where = onSong() && at >= 0 ? sectionAt(song, at) : null;
   const bar = at >= 0 ? view.bars[at] : null;
+  const stageWords = { first: 'your way', again: 'again', slow: 'slowly', speed: 'up to speed', copy: 'copy me', wait: 'note by note' };
   $('mode').innerHTML = [
-    zoomed() ? `Zoomed in on <b>${scope.label}</b>` : '',
+    lesson ? `<span class="teaching">Teaching</span> <b>${lesson.full.label}</b>` : zoomed() ? `Zoomed in on <b>${scope.label}</b>` : '',
+    lesson ? (lesson.over ? 'got it ✓' : stageWords[lesson.stage] || '') : '',
     where ? `you’re in <b>${where.name}</b>` : '', bar ? `bar ${bar}` : '',
-    zoomed() && focus.passes ? `clean passes in a row: <b>${focus.clean}</b>` : '',
+    zoomed() && !lesson && focus.passes ? `clean passes in a row: <b>${focus.clean}</b>` : '',
     view.bpm ? `<span class="muted">♩ ${Math.round(view.bpm)} bpm</span>` : '',
   ].filter(Boolean).join(' · ');
 }
@@ -337,6 +357,7 @@ function renderTab() {
   v.notes.forEach((n, i) => n.at.forEach((a) => marks.set(`${a.line}:${a.col}`, { i, len: a.len })));
   const cur = listening ? curAbs() : -1;
   const fs = FS(), now = performance.now();
+  const lessonSlips = new Set(lesson ? lesson.lastSlips : []);
   const slipSet = new Set(fs.slips && follower && listening ? follower.stats.filter((s) => (s.wrong && s.wrong.length) || s.missed).map((s) => s.index) : []);
   let show = null;
   if (zoomed() && onSong()) {
@@ -376,7 +397,8 @@ function renderTab() {
       if (playingIdx >= 0) { if (i === playingIdx) cls.push('playing'); }
       else if (i === cur && fs.next) cls.push('cur');
       else if (fs.done && cur >= 0 && i < cur && follower.stats[i] && follower.stats[i].hitTime != null) cls.push('done');
-      if (slipSet.has(i) && i !== cur) cls.push('slip');
+      if ((slipSet.has(i) || (lesson && lessonSlips.has(i))) && i !== cur) cls.push('slip');
+      if (ghost && i === ghost.idx) cls.push('ghost');
       if (!inScope) cls.push('out');
       // "got it": a short flash on a note you just played right (the delay keeps it going across redraws)
       const age = playingIdx < 0 && flashAt.has(i) ? now - flashAt.get(i) : Infinity;
@@ -408,7 +430,11 @@ function played(abs) {
     if (abs === scope.end - 1 && focus.entered) { focus.entered = false; focusPassed(); }
     // played on past the zoomed bit (or back before it): don't yank the screen away while
     // you play; gently grow the zoom to take in the bar you're in. Anything bigger waits for a pause.
-    if (onSong() && (abs >= scope.end || abs < scope.start - MOVE_ON_NOTES)) growZoom(abs);
+    if (lesson) {
+      if (abs === scope.start && lesson.cursor) startGhost();
+      if (onSong() && !pendingOut && (abs >= lesson.full.end + 2 * MOVE_ON_NOTES || abs < lesson.full.start - MOVE_ON_NOTES))
+        zoomOutLater('You moved on, so I stopped teaching.');
+    } else if (onSong() && (abs >= scope.end || abs < scope.start - MOVE_ON_NOTES)) growZoom(abs);
   }
 }
 
@@ -423,27 +449,37 @@ function sectionPassed(sec, fromStart) {
   list.push(r.clean); if (list.length > 3) list.shift();
   recent.set(sec.name, list);
   if (r.learnedNow) bud(`${sec.name}: that’s 3 clean passes in a row. Learned. 🎉`, '', 'win');
-  // only bring something up once it's gone wrong a couple of times
-  const rough = list.filter((c) => !c).length;
+  // only bring something up when the same spot slips in two separate runs (a one-off slip is ignored)
+  const log = partPasses.get(sec.name) || [];
+  log.push({ run: runNo, bars: [...new Set(at.map((i) => song.bars[i]))], rough: !r.clean && slips >= PRACTICE_DEFAULTS.troubleSlips });
+  if (log.length > 8) log.shift();
+  partPasses.set(sec.name, log);
+  const spot = struggleSpot(log);
   const last = nudged.get(sec.name);
-  if (rough >= 2 && !r.clean && !zoomed() && !offer && (last == null || performance.now() - last > NUDGE_EVERY_SEC * 1000)) {
+  if (spot && !zoomed() && !lesson && !offer && (last == null || performance.now() - last > NUDGE_EVERY_SEC * 1000)) {
     nudged.set(sec.name, performance.now());
-    offerFocus(sec, at);
+    offerFocus(sec, at, spot);
   }
 }
 
 // ---------- the focus bubble ----------
 /** A part keeps slipping: offer (quietly, on the side) to focus on the bars where it slips. */
-function offerFocus(sec, slipAt) {
-  const tb = troubleBars(song, slipAt.filter((i) => i >= sec.start && i < sec.end));
+function offerFocus(sec, slipAt, spot = null) {
+  const tb = spot || troubleBars(song, slipAt.filter((i) => i >= sec.start && i < sec.end));
   const zoom = tb ? { kind: 'bars', from: tb[0], to: tb[1] } : { kind: 'part', name: sec.name };
   const where = tb ? `${tb[0] === tb[1] ? `Bar ${tb[0]}` : `Bars ${tb[0]}–${tb[1]}`} in ${sec.name}` : sec.name;
+  const o = { zoom, where };
+  // the guitar wins: the bubble waits for a pause
+  if (playingNow()) { pendingOffer = o; return; }
+  showOffer(o);
+}
+function showOffer({ zoom, where }) {
   $('bubbleT').textContent = `${where} keeps tripping you up.`;
-  $('bubbleS').textContent = 'Want to focus on it for a bit? Or just keep playing.';
+  $('bubbleS').textContent = 'Want me to teach it? Or just keep playing.';
   $('bubble').style.setProperty('--life', BUBBLE_SEC + 's');
   $('bubble').classList.remove('show'); void $('bubble').offsetWidth; $('bubble').classList.add('show');
   offer = { zoom, where, timer: setTimeout(() => hideOffer(), BUBBLE_SEC * 1000) };
-  say(`${where} keeps tripping you up. Want to focus on it?`);
+  say(`${where} keeps tripping you up. Want me to teach it?`);
 }
 function hideOffer() {
   if (!offer) return;
@@ -454,11 +490,144 @@ function takeOffer() {
   const o = offer;
   if (!o) return false;
   hideOffer();
-  zoomTo(o.zoom);
+  teach(o.zoom);
   return true;
 }
 
+// ---------- teaching mode ----------
+// Buddy stays on one bit until you can play it (src/teach.js has the three ways it can teach).
+// It starts when you say yes to the bubble or ask ("teach me riff 2", "I'm lost"), and ends when
+// you've got it, say "whole song" / "move on", or play on into the rest of the song.
+// Anything that changes the screen or makes a sound waits until you've stopped playing.
+
+/** Teach a part or some bars: {kind:'part', name} | {kind:'bars', from, to}. */
+function teach(z) {
+  let r, label;
+  if (z.kind === 'bars') {
+    r = barRange(song, z.from, z.to);
+    if (!r) return false;
+    const a = Math.min(z.from, z.to), b = Math.max(z.from, z.to);
+    label = a === b ? `Bar ${a}` : `Bars ${a}–${b}`;
+  } else {
+    r = partRange(song, z.name); label = z.name;
+    if (!r) {
+      if (!(song.parts && song.parts[z.name])) return false;
+      zoomTo({ kind: 'part', name: z.name }, { quiet: true }); // an extra part (Chords): follow it on its own
+      r = { start: 0, end: view.notes.length };
+    }
+  }
+  if (r.end <= r.start) return false;
+  if (!onSong() && z.kind === 'bars') { view = song; if (follower) follow(song.notes, r.start); }
+  hideOffer(); pendingOffer = null; pendingOut = null;
+  startLesson({ ...r, label });
+  return true;
+}
+
+function teachCmd(c) {
+  if (c.part) { if (!teach({ kind: 'part', name: c.part })) bud(`There’s no ${c.part} in this song.`); return; }
+  if (c.bars) { if (!teach({ kind: 'bars', from: c.bars[0], to: c.bars[1] })) bud(`There’s no bar ${c.bars[0]}.`); return; }
+  if (lesson && !lesson.over) { bud(`We’re on ${lesson.full.label}. Keep going.`); return; }
+  if (zoomed()) { startLesson({ start: scope.start, end: scope.end, label: scope.label }); return; }
+  const tb = troubleBars(song, lastSlipAt);
+  if (tb) { teach({ kind: 'bars', from: tb[0], to: tb[1] }); return; }
+  const here = onSong() && curAbs() >= 0 ? sectionAt(song, curAbs()) : null;
+  if (here) { teach({ kind: 'part', name: here.name }); return; }
+  bud('Which part? Say “teach me riff 2”.');
+}
+
+function startLesson({ start, end, label }) {
+  stopGhost(); quietJobs = [];
+  lesson = new Lesson({ start, end, label }, teachStyle, { pieceAround });
+  const st = lesson.begin();
+  setPiece(lesson.piece);
+  applyStep(st);
+}
+
+/** Coach's "just these notes first": the bar inside the bit where most slips were. */
+function pieceAround(slipAt) {
+  const f = lesson.full;
+  const inside = slipAt.filter((i) => i >= f.start && i < f.end);
+  if (!inside.length) return null;
+  const count = new Map();
+  for (const i of inside) count.set(view.bars[i], (count.get(view.bars[i]) || 0) + 1);
+  const worst = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+  const idx = []; for (let i = f.start; i < f.end; i++) if (view.bars[i] === worst) idx.push(i);
+  let p = { start: idx[0], end: idx[idx.length - 1] + 1 };
+  // a bar with lots of notes: just the few around the slips
+  if (p.end - p.start > 8) { const m = inside.filter((i) => view.bars[i] === worst); p = { start: Math.max(p.start, m[0] - 2), end: Math.min(p.end, m[m.length - 1] + 3) }; }
+  return p;
+}
+
+/** Follow and judge just these notes (part of the bit, or all of it). */
+function setPiece(piece) {
+  scope = { kind: 'teach', start: piece.start, end: piece.end, label: lesson ? lesson.full.label : 'this bit' };
+  if (follower) { follower.restart(piece.start); entered = null; wrongRun = 0; }
+  resetFocus();
+  zoomAnimUntil = performance.now() + 700;
+  redraw();
+  $('sheet').scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+function lessonPassed() {
+  const r = passScore(follower.stats, scope.start, scope.end, skipped);
+  if (r.slipAt.length) { lastSlipAt = r.slipAt; noteSlips(r.slipAt); }
+  stopGhost();
+  const st = lesson.pass(r);
+  // the bit repeats in the song, so wait at its start for the next go (if you play on instead,
+  // the wrong notes find you and teaching stops at the next pause)
+  if (!lesson.over || !onSong()) { follower.restart(scope.start); skipped = new Set(); entered = null; wrongRun = 0; }
+  applyStep(st);
+}
+
+/** Do what the lesson says: talk, switch how the tab follows, then (once you stop) change the piece or play a demo. */
+function applyStep(st) {
+  if (!st) { redraw(); return; }
+  bud(st.say, '', st.mood || '', { speak: true });
+  if ('wait' in st) applyFollowMode();
+  if ('cursor' in st) stopGhost();
+  if (st.piece && (st.piece.start !== scope.start || st.piece.end !== scope.end)) whenQuiet(() => { if (lesson) setPiece(lesson.piece); }, 1500);
+  if (st.demo) whenQuiet(() => { if (lesson) hear(st.demo.slow); }, 1500);
+  if (st.done) whenQuiet(() => { if (lesson && lesson.over) zoomOut('Back to the whole song.', ''); }, PAUSE_SEC * 1000);
+  redraw();
+  runQuietJobs();
+}
+
+function endLesson() {
+  if (!lesson) return;
+  lesson = null; quietJobs = [];
+  stopGhost(); applyFollowMode();
+}
+function applyFollowMode() { if (follower) follower.o.judgeAhead = FS().judgeAhead; }
+
+/** Run fn once you haven't played for quietMs (and Buddy isn't talking or playing). */
+function whenQuiet(fn, quietMs) { quietJobs.push({ fn, quietMs }); }
+function runQuietJobs() {
+  while (quietJobs.length && !playback && !speaking && performance.now() - lastNoteAt >= quietJobs[0].quietMs) quietJobs.shift().fn();
+}
+
+/** Wait for me: a cursor that moves through the piece at lesson.cursor × song tempo, from your first note. */
+function startGhost() {
+  stopGhost();
+  if (!lesson || !lesson.cursor) return;
+  const a = scope.start, b = scope.end, at = view.beatAt, tempo = lesson.cursor;
+  const msAt = (i) => (at ? (at[i] - at[a]) * (60 / view.bpm) : (i - a) * 0.45) * 1000 / tempo;
+  const endMs = msAt(b - 1) + (at ? 60 / view.bpm : 0.45) * 1000 / tempo;
+  const g = ghost = { idx: a, t0: performance.now(), raf: 0 };
+  const tick = () => {
+    if (ghost !== g) return;
+    const t = performance.now() - g.t0;
+    if (t > endMs) { ghost = null; renderTab(); return; }
+    let i = g.idx; while (i + 1 < b && msAt(i + 1) <= t) i++;
+    if (i !== g.idx) { g.idx = i; renderTab(); }
+    g.raf = requestAnimationFrame(tick);
+  };
+  renderTab();
+  g.raf = requestAnimationFrame(tick);
+}
+function stopGhost() { if (ghost) { cancelAnimationFrame(ghost.raf); ghost = null; } }
+
 function focusPassed() {
+  if (lesson) { lessonPassed(); return; }
   const { slips, at } = slipsIn(follower.stats, scope.start, scope.end, skipped);
   if (at.length) { lastSlipAt = at; noteSlips(at); }
   const clean = isClean(slips, scope.end - scope.start);
@@ -530,6 +699,13 @@ function findMe() {
   let k = locate(heard, list, follower.index, { need: 6, minMatch: 5, prefer });
   if (k < 0) k = locate(heard, list, follower.index, { prefer });
   if (k < 0 || k === follower.index || k >= list.length) return;
+  // while teaching, a few fumbled notes shouldn't throw you out of the bit: only leave it
+  // when the last 8 notes clearly match somewhere else
+  if (lesson && onSong() && (k <= lesson.full.start - MOVE_ON_NOTES || k > lesson.full.end + MOVE_ON_NOTES)) {
+    const sure = locate(heard, list, follower.index, { need: 8, minMatch: 8 });
+    if (sure < 0 || (sure > lesson.full.start - MOVE_ON_NOTES && sure <= lesson.full.end + MOVE_ON_NOTES)) { wrongRun = 0; return; }
+    k = sure;
+  }
   follower.restart(k);
   wrongRun = 0;
   entered = null; // jumped in mid-section: that section's pass doesn't count...
@@ -541,7 +717,8 @@ function findMe() {
   for (let i = Math.max(0, s0); i < k; i++) Object.assign(follower.stats[i], { tries: 1, wrong: [], partials: 0, missed: false, hitTime: follower.det.time, located: true });
   if (sec && sec.start === s0) entered = { sec, clean: true };
   if (zoomed() && s0 === scope.start) focus.entered = true;
-  if (zoomed() && onSong() && (k < scope.start || k > scope.end)) {
+  const zr = lesson ? lesson.full : scope;
+  if (zoomed() && onSong() && (k < zr.start - MOVE_ON_NOTES || k > zr.end + MOVE_ON_NOTES)) {
     const to = sectionAt(song, k);
     zoomOutLater(`Looks like you moved${to ? ` to ${to.name}` : ''}, so I zoomed back out.`);
   }
@@ -549,7 +726,7 @@ function findMe() {
 }
 
 function wholeDone() {
-  progress.wholeRun(); save();
+  progress.wholeRun(); save(); runNo++;
   bud('That’s the end of the song. 🎉', 'Go again from anywhere whenever you like.', 'win', { speak: false });
   follower.restart(0); entered = null; skipped = new Set();
   redraw();
@@ -637,6 +814,7 @@ function brainState() {
     listening, playing_right_now: playingNow(),
     where_he_is: at >= 0 ? { part: sec ? sec.name : null, bar: view.bars[at], next_note: view.notes[at] ? `${view.notes[at].string} string fret ${view.notes[at].fret}` : null } : 'not listening yet',
     zoomed_in_on: zoomed() ? scope.label : null,
+    teaching: lesson ? lesson.summary() : null,
     zoomed_passes: zoomed() ? { passes: focus.passes, clean_in_a_row: focus.clean } : null,
     parts, bars_that_slipped_most_this_session: slips,
     timing_last_pass: [...timing.entries()].map(([k, t]) => ({ part: k, timing: t ? timingWords(t) : 'unclear' })),
@@ -655,12 +833,13 @@ async function askBrain(said, voice, otherHearings = []) {
   catch (e) { wait.remove(); brainBusy = false; bud(whyFailed(e), '', '', { speak: false }); if (e && e.status === 401) showKeyForm(); return; }
   wait.remove(); brainBusy = false;
   const acts = { zoom_part: { cmd: 'zoom', part: r.part }, zoom_bars: { cmd: 'zoom', bars: [r.bar_from, r.bar_to || r.bar_from] }, whole_song: { cmd: 'whole' },
-    from_top: { cmd: 'top' }, again: { cmd: 'again' }, play_demo: { cmd: 'hear' }, play_slow: { cmd: 'slow' }, next_part: { cmd: 'next' }, prev_part: { cmd: 'prev' }, add_part_before: { cmd: 'build' } };
+    from_top: { cmd: 'top' }, again: { cmd: 'again' }, play_demo: { cmd: 'hear' }, play_slow: { cmd: 'slow' }, next_part: { cmd: 'next' }, prev_part: { cmd: 'prev' }, add_part_before: { cmd: 'build' },
+    teach_part: { cmd: 'teach', part: r.part }, teach_bars: { cmd: 'teach', bars: [r.bar_from, r.bar_to || r.bar_from] } };
   // the guitar wins: if he started playing while Claude thought, the reply is shown but not said
   const speakIt = !playingNow();
   if (r.say) bud(esc2(r.say), '', '', { speak: speakIt });
   const a = acts[r.action];
-  if (a && !(a.cmd === 'zoom' && a.part && !song.partNames.includes(a.part) && !(song.extra || []).includes(a.part))) {
+  if (a && !((a.cmd === 'zoom' || a.cmd === 'teach') && a.part && !song.partNames.includes(a.part) && !(song.extra || []).includes(a.part))) {
     // a demo waits until Buddy has finished talking (or 8 s)
     const go = () => run(a);
     if (a.cmd === 'hear' || a.cmd === 'slow') { const t0 = performance.now(); const tick = () => (speaking && performance.now() - t0 < 8000 ? setTimeout(tick, 200) : go()); tick(); } else go();
@@ -693,7 +872,9 @@ function run(c) {
     case 'no': if (offer) { hideOffer(); bud('No problem. Carry on.'); } else if (!answer(false)) { if (hasKey()) askBrain(transcript[transcript.length - 1]?.text || 'no', true); else bud('OK.'); } break;
     case 'mute': hush(); setVoiceReplies(false); bud('OK, text only from now on.', 'Say “talk to me” to hear me again.'); break;
     case 'unmute': setVoiceReplies(true); bud('Sure, I’ll talk.', 'Only when you’re not playing.'); break;
-    case 'whole': zoomOut(); break;
+    case 'whole': if (lesson) zoomOut('OK, whole song.', ''); else zoomOut(); break;
+    case 'moveon': if (lesson || zoomed()) zoomOut('OK, moving on.', ''); else step(1); break;
+    case 'teach': teachCmd(c); break;
     case 'top':
       if (follower) { if (!onSong()) follow(view.notes, 0); else { follower.restart(zoomed() ? scope.start : 0); entered = null; skipped = new Set(); } }
       bud(zoomed() ? `From the start of ${scope.label}.` : 'From the top.'); redraw(); break;
@@ -706,7 +887,7 @@ function run(c) {
     case 'stop': hush(); stopPlayback(); bud('Stopped.', '', '', { speak: false }); redraw(); break;
     case 'progress': showProgress(); break;
     case 'timing': showTiming(); break;
-    case 'next': case 'prev': step(c.cmd === 'next' ? 1 : -1); break;
+    case 'next': case 'prev': endLesson(); step(c.cmd === 'next' ? 1 : -1); break;
     case 'build': buildUp(); break;
     case 'skip': skipNote(); bud('OK, I’ll count that one.'); break;
   }
@@ -791,7 +972,7 @@ async function hear(slow, whole = false) {
     beats = list.map((_, k) => (k + 1 < list.length ? at[a + k + 1] : endBeat) - at[a + k]);
     sec = (60 / view.bpm) * (slow ? 1 / 0.6 : 1);
   }
-  const what = whole ? 'the whole song' : zoomed() ? scope.label : (sectionAt(song, a) || {}).name || 'it';
+  const what = whole ? 'the whole song' : lesson && (a !== lesson.full.start || b !== lesson.full.end) ? 'these notes' : zoomed() ? scope.label : (sectionAt(song, a) || {}).name || 'it';
   hush();
   bud(`Playing ${what}${slow ? ' slowly' : ''}${at ? ` in rhythm (${Math.round(60 / sec)} bpm)` : ''}…`, 'Say “stop” to stop.', '', { speak: false });
   muted = true; // the speakers aren't you playing
@@ -852,6 +1033,7 @@ async function startMic() {
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
   setInterval(() => {
+    runQuietJobs();
     if (listening && lastHitAt && !pausedSeen && !playback && performance.now() - lastHitAt > PAUSE_SEC * 1000) onPause();
     // a reply that waited for you to stop playing
     if (sayLater && !playingNow() && !speaking && !playback) {
@@ -890,7 +1072,7 @@ $('start').onclick = startMic;
 $('mute').onclick = () => setVoiceReplies(!voiceReplies);
 $('brain').onclick = showKeyForm;
 $('resetProgress').onclick = () => {
-  clearProgress(); progress = new Progress(null); recent = new Map(); focus = { entered: false, passes: 0, clean: 0, rough: 0 }; slipBars = new Map();
+  clearProgress(); progress = new Progress(null); recent = new Map(); focus = { entered: false, passes: 0, clean: 0, rough: 0 }; slipBars = new Map(); partPasses = new Map();
   bud('Progress reset. Fresh start.', '', '', { speak: false }); redraw();
 };
 brainBadge();
@@ -904,7 +1086,19 @@ $('followStyle').innerHTML = Object.entries(FOLLOW_STYLES).map(([k, v]) => `<but
 $('followStyle').onclick = (e) => { const b = e.target.closest('button'); if (b) setFollowStyle(b.dataset.style); };
 setFollowStyle(followStyle);
 $('say').onsubmit = (e) => { e.preventDefault(); const t = $('sayText').value.trim(); if (!t) return; $('sayText').value = ''; onSpeech(t, null, true); };
-$('bubbleYes').onclick = () => { addMsg('you', 'Dive in'); asReply(takeOffer); };
+$('bubbleYes').onclick = () => { addMsg('you', 'Teach me'); asReply(takeOffer); };
+function setTeachStyle(k) {
+  teachStyle = k; localStorage.setItem('gb-teach-style', k);
+  for (const b of $('teachStyle').querySelectorAll('button')) b.classList.toggle('on', b.dataset.style === k);
+}
+$('teachStyle').innerHTML = '<span class="seglabel">Teach</span>' + Object.entries(TEACH_STYLES).map(([k, v]) => `<button data-style="${k}">${v.label}</button>`).join('');
+$('teachStyle').onclick = (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  setTeachStyle(b.dataset.style);
+  // switching mid-lesson restarts the lesson on the same bit in the new style
+  if (lesson) { const f = lesson.full; asReply(() => startLesson({ start: f.start, end: f.end, label: f.label })); }
+};
+setTeachStyle(teachStyle);
 $('bubbleNo').onclick = hideOffer;
 $('bubbleX').onclick = hideOffer;
 $('song').onchange = () => { history.replaceState(null, '', `?song=${encodeURIComponent(DEFS[$('song').value].title)}`); loadSong(+$('song').value); };
@@ -913,4 +1107,4 @@ loadSong(+$('song').value);
 { const v = document.querySelector('meta[name=version]'); if (v) $('ver').textContent = 'version ' + v.content; }
 
 // for tests in the browser
-window.__practice = { run, onSpeech, setFollowStyle, get followStyle() { return followStyle; }, offerFocus, get offer() { return offer; }, get speaking() { return speaking; }, get scope() { return scope; }, get progress() { return progress; }, get follower() { return follower; }, get song() { return song; } };
+window.__practice = { teach, get lesson() { return lesson; }, get partPasses() { return partPasses; }, get pendingOffer() { return pendingOffer; }, get runNo() { return runNo; }, get teachStyle() { return teachStyle; }, setTeachStyle, run, onSpeech, setFollowStyle, get followStyle() { return followStyle; }, offerFocus, get offer() { return offer; }, get speaking() { return speaking; }, get scope() { return scope; }, get progress() { return progress; }, get follower() { return follower; }, get song() { return song; } };
