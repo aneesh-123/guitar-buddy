@@ -128,11 +128,15 @@ function follow(notes, from) {
 
 // ---------- conversation panel ----------
 function addMsg(who, html, mood = '') {
+  dropLive();
   transcript.push({ who, text: html.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim() });
   if (transcript.length > 40) transcript.shift();
   const el = document.createElement('div');
   el.className = `msg ${who} ${mood}`;
-  el.innerHTML = `<span class="who">${who === 'you' ? 'You' : 'Buddy'}</span>${html}`;
+  el.innerHTML = html;
+  // Buddy's messages in a row share one avatar
+  const prev = $('log').lastElementChild;
+  if (who === 'bud' && !(prev && prev.classList.contains('bud'))) el.classList.add('first');
   $('log').appendChild(el);
   while ($('log').children.length > 30) $('log').firstChild.remove();
   $('log').scrollTop = $('log').scrollHeight;
@@ -141,6 +145,8 @@ function addMsg(who, html, mood = '') {
 /** A Buddy message. It's said aloud too when it answers you, asks you something or cheers (o.speak overrides). */
 function bud(title, body = '', mood = '', o = {}) {
   if (question) closeQuestion();
+  // fewer words (Aneesh, 2026-12-11): the extra line shows only on questions and when asked for (o.keep)
+  if (!o.keep && mood !== 'ask') body = '';
   const speakIt = o.speak ?? (replying || mood === 'ask' || mood === 'win');
   if (speakIt) say(title); // just the headline; the details are on screen
   return addMsg('bud', `${title}${body ? `<div class="sub">${body}</div>` : ''}`, mood);
@@ -199,6 +205,14 @@ function ask(title, body, yes, no, yesLabel = 'Yes', noLabel = 'No') {
   el.append(y, ' ', n);
   question = { el, yes, no };
 }
+/** What you're saying right now, as a faint bubble that fills in; replaced by the final sentence. */
+function showLive(text) {
+  let el = $('log').querySelector('.msg.live');
+  if (!el) { el = document.createElement('div'); el.className = 'msg you live'; $('log').appendChild(el); }
+  el.textContent = text;
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function dropLive() { const el = $('log').querySelector('.msg.live'); if (el) el.remove(); }
 function closeQuestion() { if (question) question.el.classList.add('answered'); question = null; }
 function answer(yes, clickedLabel) {
   const q = question;
@@ -569,7 +583,7 @@ function onSpeech(text, alts, typed = false) {
   const cBest = parseCommand(heardAs[0], song);
   let c = null;
   for (const t of heardAs) { c = parseCommand(t, song); if (c) { text = t; break; } }
-  const shown = (typed ? text.trim() : `“${text.trim()}”`).replace(/[<>&]/g, esc);
+  const shown = text.trim().replace(/[<>&]/g, esc);
   // with Claude connected: questions, anything it doesn't know, and progress/timing go to Claude;
   // plain commands ("zoom in on riff 2", "whole song", "stop") still run at once
   const words = text.trim().split(/\s+/).length;
@@ -578,16 +592,21 @@ function onSpeech(text, alts, typed = false) {
   // that clearly is a command runs on its own; anything else goes to Claude with every version heard.
   const fuzzyVoice = !typed && (!cBest || words > 6);
   if (hasKey() && (!c || fuzzyVoice || ['progress', 'timing'].includes(c.cmd) || (question && words >= 4))) {
-    if (!c && !typed && words < 2) { $('hearing').textContent = `heard “${text.trim()}”`; return; }
+    if (!c && !typed && words < 2) { dropLive(); return; }
     $('hearing').textContent = '';
     const said = (typed ? text : heardAs[0]).trim();
-    addMsg('you', typed ? shown : `“${said.replace(/[<>&]/g, esc)}”`);
+    addMsg('you', typed ? shown : said.replace(/[<>&]/g, esc));
     hush();
     askBrain(said, !typed, typed ? [] : heardAs.slice(1));
     return;
   }
   if (!c) {
-    if (!typed) { $('hearing').textContent = `heard “${text.trim()}” (not a request I know${hasKey() ? '' : '. Click 🧠 Connect Claude above so I can understand anything'})`; return; }
+    if (!typed) {
+      // shown, faded: not a command (with Claude connected it would have gone to Claude)
+      const el = addMsg('you', shown, 'unknown');
+      el.title = hasKey() ? 'Not a command' : 'Not a command I know. Connect Claude (🧠) so I can understand anything.';
+      return;
+    }
     addMsg('you', shown);
     replying = true;
     bud('Sorry, I didn’t get that.', 'Try “zoom in on riff 2”, “bars 5 to 8”, “whole song” or “how am I doing?”. Or connect Claude (🧠 above) so I can understand anything.');
@@ -629,7 +648,7 @@ let brainBusy = false;
 async function askBrain(said, voice, otherHearings = []) {
   if (brainBusy) { $('hearing').textContent = 'still thinking about your last question…'; return; }
   brainBusy = true;
-  const wait = addMsg('bud', '<span class="dots-wait">thinking…</span>', 'wait');
+  const wait = addMsg('bud', '<span class="typing" aria-label="thinking"><i></i><i></i><i></i></span>', 'wait');
   transcript.pop(); // the placeholder isn't part of the conversation
   let r;
   try { r = await think({ song, state: brainState(), transcript: transcript.slice(0, -1), said, voice, otherHearings }); }
@@ -735,14 +754,14 @@ function showProgress() {
     (going.length ? `Getting there: ${going.join(', ')}. ` : '') +
     (shaky.length ? `Needs work: ${shaky.join(', ')}. ` : '') +
     (notYet.length ? `Not played yet: ${notYet.join(', ')}. ` : '') +
-    (d.runs ? `Today: ${d.runs} passes through parts, ${d.clean} clean${d.wholeRuns ? `, ${d.wholeRuns} whole-song runs` : ''}.` : ''));
+    (d.runs ? `Today: ${d.runs} passes through parts, ${d.clean} clean${d.wholeRuns ? `, ${d.wholeRuns} whole-song runs` : ''}.` : ''), '', { keep: true });
 }
 
 function showTiming() {
   if (!song.beatAt) { bud('This song has no rhythm yet, so I can’t check your timing.', 'Give it a recording or a Songsterr tab to get one.'); return; }
   if (!timing.size) { bud('Nothing to say about timing yet.', `Play a part from its start and I’ll tell you if you’re on beat. The song is about ${Math.round(song.bpm)} bpm; slower is fine, I judge against your own speed.`); return; }
   const lines = [...timing.entries()].map(([k, t]) => `${k}: ${timingWords(t)}`);
-  bud('Your timing so far:', lines.join('<br>'));
+  bud('Your timing so far:', lines.join('<br>'), '', { keep: true });
 }
 
 function skipNote() {
@@ -851,7 +870,7 @@ async function startMic() {
   ears = startEars({
     sampleRate: ctx.sampleRate,
     onText: (t, alts) => onSpeech(t, alts),
-    onInterim: (t) => { $('hearing').textContent = `hearing you… “${t.trim()}”`; },
+    onInterim: (t) => { if (t) showLive(t); },
     onBlocked: () => { $('voiceState').textContent = '· voice blocked, type instead'; },
     ignore: () => speaking || performance.now() < quietUntil,
     onStatus: (st) => { earState = st; if (ears) showEars(); },
