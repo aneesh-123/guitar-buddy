@@ -25,7 +25,22 @@ const NUDGE_EVERY_SEC = 180;  // don't bring up the same part more often than th
 const PLAYING_SEC = 1.5;      // a note within this long = you're playing (Buddy keeps quiet)
 const BUBBLE_SEC = 20;        // an ignored focus offer fades after this long
 const SAY_STALE_SEC = 8;      // a reply that waited this long for you to stop playing isn't said any more
-const tuning = new TuningEstimator();
+// Silent tuning check: every note you play nudges what Buddy thinks each string is tuned to,
+// and it listens for that pitch instead of concert pitch. Saved between visits as a head start.
+const TUNING_KEY = 'gb-tuning';
+const tuning = new TuningEstimator({ flagCents: 40 });
+try { tuning.load(JSON.parse(localStorage.getItem(TUNING_KEY))); } catch { /* fresh */ }
+const tuningTold = new Map(); // string -> cents we last mentioned, so we don't repeat ourselves
+/** On a pause: remember the tuning, and mention (once) a string that's well out. Never a test or a session. */
+function checkTuning() {
+  try { localStorage.setItem(TUNING_KEY, JSON.stringify(tuning.save())); } catch { /* storage full or off */ }
+  const f = tuning.flags().find((x) => !tuningTold.has(x.string) || Math.abs(x.cents - tuningTold.get(x.string)) >= 30);
+  if (!f || question) return false; // never talk over a question Buddy is waiting on
+  tuningTold.set(f.string, f.cents);
+  bud(`Your ${f.name} string sounds a bit ${f.cents < 0 ? 'flat' : 'sharp'}.`,
+    `About ${Math.abs(f.cents)} cents. I’m listening for it as it is, so carry on, or give it a quick retune whenever you like.`, '', { speak: false });
+  return true;
+}
 
 // How the tab shows where you are (Aneesh is A/B testing these). Pick with the switch over the
 // tab or ?follow=steps|glide|flash; remembered in localStorage.
@@ -292,6 +307,7 @@ function zoomOutLater(msg) { pendingOut = msg; }
 function onPause() {
   pausedSeen = true;
   runNo++;
+  if (checkTuning()) return; // one thing at a time; anything else waits for the next pause
   if (pendingOffer && !zoomed() && !lesson) { const o = pendingOffer; pendingOffer = null; showOffer(o); }
   if (pendingOut != null && zoomed()) { const m = pendingOut; pendingOut = null; zoomOut(m, ''); return; }
   pendingOut = null;

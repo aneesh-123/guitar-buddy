@@ -33,7 +33,12 @@ export class TuningEstimator {
   /** Offset used when judging a note that the tab says is on string s. */
   offsetFor(s) {
     const o = s != null ? this.stringOffset(s) : null;
-    return o ?? this.globalOffset;
+    if (o != null) return o;
+    // no reading for this string yet: a guitar tends to drift as a whole, so go with the
+    // strings we have heard, if at least two of them agree (one odd string mustn't drag the rest)
+    const known = [1, 2, 3, 4, 5, 6].map((k) => this.stringOffset(k)).filter((v) => v != null);
+    if (known.length >= 2 && Math.max(...known) - Math.min(...known) <= 25) return median(known);
+    return this.globalOffset;
   }
 
   /** Feed every detected note (no tab needed). */
@@ -78,6 +83,27 @@ export class TuningEstimator {
       per[s] = { name: STRING_NAMES[s], cents: o == null ? null : Math.round(o), samples: (this.strings[s] || []).length };
     }
     return { globalCents: Math.round(this.globalOffset), strings: per, flags: this.flags() };
+  }
+
+  /** What to remember between visits: the last few readings per string. */
+  save(keep = 8) {
+    const strings = {};
+    for (const [k, a] of Object.entries(this.strings)) if (a.length) strings[k] = a.slice(-keep).map((c) => Math.round(c));
+    return { strings, at: Date.now() };
+  }
+
+  /**
+   * Start from a saved reading (from save()). Only a few readings per string are kept, so
+   * fresh playing outweighs them within a handful of notes: if you've retuned (or picked up
+   * another guitar), the old numbers fade out on their own.
+   */
+  load(saved, keep = 3) {
+    if (!saved || !saved.strings) return;
+    for (const [k, a] of Object.entries(saved.strings)) {
+      if (!Array.isArray(a)) continue;
+      const vals = a.filter((c) => Number.isFinite(c) && Math.abs(c) <= 95).slice(-keep);
+      if (vals.length) this.strings[k] = [...vals, ...(this.strings[k] || [])].slice(-this.history);
+    }
   }
 
   reset() { this.global = []; this.strings = {}; }
