@@ -92,7 +92,8 @@ const num = (w) => (w == null ? null : /^\d+$/.test(w) ? +w : NUM[w] ?? null);
 /**
  * What a spoken phrase asks for.
  * @returns {null | {cmd:'zoom', part?:string, bars?:[number,number], that?:boolean}
- *   | {cmd:'whole'|'top'|'yes'|'no'|'hear'|'slow'|'progress'|'timing'|'next'|'prev'|'skip'|'again'|'build'|'stop'|'mute'|'unmute'}}
+ *   | {cmd:'teach', part?:string, bars?:[number,number], that?:boolean}
+ *   | {cmd:'whole'|'moveon'|'top'|'yes'|'no'|'hear'|'slow'|'progress'|'timing'|'next'|'prev'|'skip'|'again'|'build'|'stop'|'mute'|'unmute'}}
  */
 export function parseCommand(text, song) {
   const t = normalise(text);
@@ -117,7 +118,12 @@ export function parseCommand(text, song) {
   const bars = b && num(b[1]) > 0 ? [num(b[1]), num(b[2]) > 0 ? num(b[2]) : num(b[1])] : null;
   // "bar to 5" etc: "to" read as two is fine, it's still a number
 
+  if (has(/ (stop teaching|stop the lesson|end the lesson|enough teaching|let me play|i'm done|im done|i am done) /)) return { cmd: 'whole' };
+  if (has(/ (move on|moving on|let's move on|lets move on) /)) return { cmd: 'moveon' };
   if (has(/ (zoom out|whole song|full song|entire song|whole thing|all of it|the song|back out) /)) return { cmd: 'whole' };
+  // teaching mode: "teach me riff 2", "teach me this part", "I want to learn this section more", "I'm lost"
+  if (has(/ (teach|teaching|learn|i'm lost|im lost|i am lost|help me with|walk me through|break it down|break this down|break that down) /))
+    return { cmd: 'teach', ...(part ? { part } : bars ? { bars } : { that: true }) };
   if (part || bars) return { cmd: 'zoom', ...(part ? { part } : { bars }) };
   if (has(/ (that part|this part|that bit|this bit|that one|this one|that riff|this riff|that section|this section|hammer that|hammer this|drill that|drill this|practice that|practice this|work on that|work on this|zoom in) /)) return { cmd: 'zoom', that: true };
   if (has(/ (from the top|start over|from the beginning|restart) /)) return { cmd: 'top' };
@@ -126,7 +132,7 @@ export function parseCommand(text, song) {
   if (has(/ (how's my timing|hows my timing|how is my timing|my timing|my rhythm|how's my rhythm|on beat|on the beat|in time|my tempo|am i rushing|am i dragging|timing) /)) return { cmd: 'timing' };
   if (has(/ (how am i doing|progress|how far|how much|my score|status) /)) return { cmd: 'progress' };
   if (has(/ (add the part before|add the one before|with the part before|build it up|build up|in context|connect it) /)) return { cmd: 'build' };
-  if (has(/ (next part|next section|next riff|move on) /)) return { cmd: 'next' };
+  if (has(/ (next part|next section|next riff) /)) return { cmd: 'next' };
   if (has(/ (previous part|last part|part before|go back) /)) return { cmd: 'prev' };
   if (has(/ (i played it|you missed|it missed|skip it|skip that|that was right) /)) return { cmd: 'skip' };
   if (has(/ (be quiet|stop talking|don't talk|dont talk|no talking|mute|shush|shut up|text only) /)) return { cmd: 'mute' };

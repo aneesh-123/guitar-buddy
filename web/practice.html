@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="version" content="202612110737">
+<meta name="version" content="202612110759">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guitar Buddy · Practice</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -107,6 +107,9 @@
   #tab.zoomin { animation:zoomin .6s ease-out; }
   @keyframes zoomin { from { opacity:.25; transform:scale(.97); transform-origin:top left; } to { opacity:1; transform:none; } }
   #tab span.n.playing { background:var(--ok); color:var(--bg); border-radius:4px; }
+  #tab span.n.ghost { background:var(--accentbg); box-shadow:0 0 0 2px var(--accent); border-radius:4px; color:var(--accent); font-weight:700; }
+  #mode .teaching { display:inline-block; background:var(--accent); color:var(--accentfg); font:700 11px/1 var(--sans); letter-spacing:.07em; text-transform:uppercase; padding:4px 8px; border-radius:999px; vertical-align:1px; }
+  .seg .seglabel { font-size:11px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; color:var(--faint); padding:0 6px 0 9px; align-self:center; }
   #tab .out { opacity:.3; }
 
   /* conversation */
@@ -202,7 +205,7 @@
     <div id="parts"></div>
   </div>
   <div id="sheet" class="card">
-    <div id="sheetHead"><div id="mode"></div><div id="followStyle" class="seg" title="How the tab shows where you are"></div></div>
+    <div id="sheetHead"><div id="mode"></div><div id="teachStyle" class="seg" title="How Buddy teaches a bit (try each)"></div><div id="followStyle" class="seg" title="How the tab shows where you are"></div></div>
     <div id="rhythm"></div>
     <pre id="tab"></pre>
   </div>
@@ -218,7 +221,7 @@
     <form id="say" autocomplete="off"><input id="sayText" placeholder="Say it, or type to Buddy…" aria-label="Message to Buddy"><button type="submit" aria-label="Send">↑</button></form>
     <div id="talkFoot">
       <details><summary>What can I say?</summary><p>
-        <code>zoom in on riff 2</code> <code>bars 5 to 8</code> <code>that part</code> <code>whole song</code> <code>from the top</code>
+        <code>teach me riff 2</code> <code>teach me this part</code> <code>move on</code> <code>zoom in on riff 2</code> <code>bars 5 to 8</code> <code>that part</code> <code>whole song</code> <code>from the top</code>
         <code>play it</code> <code>slower</code> <code>how am I doing?</code> <code>how’s my timing?</code> <code>yes</code> / <code>no</code>
         <code>next part</code> <code>add the part before</code> <code>it missed my note</code> <code>be quiet</code> / <code>talk to me</code>. Or click a part.</p></details>
       <span class="links"><a href="play.html">Free play →</a> <span id="ver"></span></span>
@@ -229,10 +232,10 @@
 <div id="bubble" role="dialog" aria-live="polite">
   <button class="x" id="bubbleX" aria-label="Dismiss">×</button>
   <div class="t" id="bubbleT"></div><div class="s" id="bubbleS"></div>
-  <div class="row"><button class="primary" id="bubbleYes">Dive in</button><button id="bubbleNo">Not now</button></div>
+  <div class="row"><button class="primary" id="bubbleYes">Teach me</button><button id="bubbleNo">Not now</button></div>
   <div class="timer"><i></i></div>
 </div>
-<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612110737","../src/compare.js":"../src/compare.js?v=202612110737","../src/detector.js":"../src/detector.js?v=202612110737","../src/fft.js":"../src/fft.js?v=202612110737","../src/follow.js":"../src/follow.js?v=202612110737","../src/index.js":"../src/index.js?v=202612110737","../src/lesson.js":"../src/lesson.js?v=202612110737","../src/notes.js":"../src/notes.js?v=202612110737","../src/practice.js":"../src/practice.js?v=202612110737","../src/rhythm.js":"../src/rhythm.js?v=202612110737","../src/riff.js":"../src/riff.js?v=202612110737","../src/sections.js":"../src/sections.js?v=202612110737","../src/spectral.js":"../src/spectral.js?v=202612110737","../src/tab.js":"../src/tab.js?v=202612110737","../src/tuning.js":"../src/tuning.js?v=202612110737","../src/videosync.js":"../src/videosync.js?v=202612110737","../src/wav.js":"../src/wav.js?v=202612110737","../src/yin.js":"../src/yin.js?v=202612110737","./app.js":"./app.js?v=202612110737","./basicpitch.js":"./basicpitch.js?v=202612110737","./brain.js":"./brain.js?v=202612110737","./ears.js":"./ears.js?v=202612110737","./follow.js":"./follow.js?v=202612110737","./fretboard.js":"./fretboard.js?v=202612110737","./lesson.js":"./lesson.js?v=202612110737","./play.js":"./play.js?v=202612110737","./playback.js":"./playback.js?v=202612110737","./practice.js":"./practice.js?v=202612110737","./quality-worklet.js":"./quality-worklet.js?v=202612110737","./rhythms.js":"./rhythms.js?v=202612110737","./secondear.js":"./secondear.js?v=202612110737","./single.js":"./single.js?v=202612110737","./songs.js":"./songs.js?v=202612110737","./train.js":"./train.js?v=202612110737","./tune.js":"./tune.js?v=202612110737","./video.js":"./video.js?v=202612110737","./voice.js":"./voice.js?v=202612110737","./whisper-worker.js":"./whisper-worker.js?v=202612110737"}}</script>
-<script type="module" src="practice.js?v=202612110737"></script>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612110759","../src/compare.js":"../src/compare.js?v=202612110759","../src/detector.js":"../src/detector.js?v=202612110759","../src/fft.js":"../src/fft.js?v=202612110759","../src/follow.js":"../src/follow.js?v=202612110759","../src/index.js":"../src/index.js?v=202612110759","../src/lesson.js":"../src/lesson.js?v=202612110759","../src/notes.js":"../src/notes.js?v=202612110759","../src/practice.js":"../src/practice.js?v=202612110759","../src/rhythm.js":"../src/rhythm.js?v=202612110759","../src/riff.js":"../src/riff.js?v=202612110759","../src/sections.js":"../src/sections.js?v=202612110759","../src/spectral.js":"../src/spectral.js?v=202612110759","../src/tab.js":"../src/tab.js?v=202612110759","../src/teach.js":"../src/teach.js?v=202612110759","../src/tuning.js":"../src/tuning.js?v=202612110759","../src/videosync.js":"../src/videosync.js?v=202612110759","../src/wav.js":"../src/wav.js?v=202612110759","../src/yin.js":"../src/yin.js?v=202612110759","./app.js":"./app.js?v=202612110759","./basicpitch.js":"./basicpitch.js?v=202612110759","./brain.js":"./brain.js?v=202612110759","./ears.js":"./ears.js?v=202612110759","./follow.js":"./follow.js?v=202612110759","./fretboard.js":"./fretboard.js?v=202612110759","./lesson.js":"./lesson.js?v=202612110759","./play.js":"./play.js?v=202612110759","./playback.js":"./playback.js?v=202612110759","./practice.js":"./practice.js?v=202612110759","./quality-worklet.js":"./quality-worklet.js?v=202612110759","./rhythms.js":"./rhythms.js?v=202612110759","./secondear.js":"./secondear.js?v=202612110759","./single.js":"./single.js?v=202612110759","./songs.js":"./songs.js?v=202612110759","./train.js":"./train.js?v=202612110759","./tune.js":"./tune.js?v=202612110759","./video.js":"./video.js?v=202612110759","./voice.js":"./voice.js?v=202612110759","./whisper-worker.js":"./whisper-worker.js?v=202612110759"}}</script>
+<script type="module" src="practice.js?v=202612110759"></script>
 </body>
 </html>

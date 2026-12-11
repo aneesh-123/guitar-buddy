@@ -11,7 +11,7 @@ const KEY = 'gb-claude-key';
 const MODEL = 'claude-opus-5-5';
 
 export const ACTIONS = ['none', 'zoom_part', 'zoom_bars', 'whole_song', 'from_top', 'again', 'play_demo', 'play_slow',
-  'next_part', 'prev_part', 'add_part_before'];
+  'next_part', 'prev_part', 'add_part_before', 'teach_part', 'teach_bars'];
 
 const SCHEMA = {
   type: 'object', additionalProperties: false,
@@ -19,9 +19,9 @@ const SCHEMA = {
   properties: {
     say: { type: 'string', description: 'What Buddy says (shown and spoken). Empty string = stay quiet.' },
     action: { type: 'string', enum: ACTIONS },
-    part: { type: 'string', description: 'Exact part name for zoom_part, else empty' },
-    bar_from: { type: 'integer', description: 'First bar for zoom_bars, else 0' },
-    bar_to: { type: 'integer', description: 'Last bar for zoom_bars, else 0' },
+    part: { type: 'string', description: 'Exact part name for zoom_part or teach_part, else empty' },
+    bar_from: { type: 'integer', description: 'First bar for zoom_bars or teach_bars, else 0' },
+    bar_to: { type: 'integer', description: 'Last bar for zoom_bars or teach_bars, else 0' },
   },
 };
 
@@ -50,7 +50,7 @@ How to help:
 - Never push him to repeat things or demand mastery. Offer, don't insist. Calm tone.
 - The guitar comes first. If what was heard isn't really addressed to you (him talking to himself, counting, singing, background noise), reply with say "" and action "none".
 - The mic sometimes mishears notes, so slip counts are rough hints, not proof. Don't over-claim.
-- You can do one thing on the page for him with "action": zoom_part (part = exact name), zoom_bars (bar_from, bar_to), whole_song, from_top, again (restart the current bit), play_demo / play_slow (the page plays the bit he's zoomed in on, or the part he's in), next_part, prev_part, add_part_before. Only act when he asks or clearly agrees; otherwise "none". If you act, say briefly what you did.
+- You can do one thing on the page for him with "action": zoom_part (part = exact name), zoom_bars (bar_from, bar_to), whole_song, from_top, again (restart the current bit), play_demo / play_slow (the page plays the bit he's zoomed in on, or the part he's in), next_part, prev_part, add_part_before, teach_part (part) / teach_bars (bar_from, bar_to) = teaching mode: the page stays on that bit and coaches him through it until he plays most notes right (use it when he's lost on a spot or wants to learn it). Only act when he asks or clearly agrees; otherwise "none". If you act, say briefly what you did.
 - Unused fields: part "", bar_from 0, bar_to 0.
 
 Song: ${song.title}${song.bpm ? ` (about ${Math.round(song.bpm)} bpm)` : ''}
