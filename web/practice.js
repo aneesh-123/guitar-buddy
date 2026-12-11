@@ -122,7 +122,8 @@ let nudged = new Map();  // part -> when it last brought it up
 let offer = null;        // the focus bubble on screen: {zoom, timer}
 let lastNoteAt = 0;      // when the mic last heard any note
 let checkCatch = false;
-let ears = null;         // speech: browser spots it, Whisper transcribes it (web/ears.js)  // a note was just heard: see if the follower fell behind
+let ears = null;         // speech: browser spots it, Whisper transcribes it (web/ears.js)
+let showEarsTick = null; // keeps the "hearing you" line in the chat header fresh
 let lastSlipAt = [];
 let slipBars = new Map();  // bar -> slips heard there this session (for Buddy's brain)
 let transcript = [];       // the conversation as plain text (for Buddy's brain)
@@ -157,7 +158,8 @@ function follow(notes, from) {
 
 // ---------- conversation panel ----------
 function addMsg(who, html, mood = '') {
-  dropLive();
+  // your words replace the live bubble; Buddy's messages don't wipe what you're still saying
+  if (who === 'you') dropLive();
   transcript.push({ who, text: html.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim() });
   if (transcript.length > 40) transcript.shift();
   const el = document.createElement('div');
@@ -167,6 +169,8 @@ function addMsg(who, html, mood = '') {
   const prev = $('log').lastElementChild;
   if (who === 'bud' && !(prev && prev.classList.contains('bud'))) el.classList.add('first');
   $('log').appendChild(el);
+  const live = $('log').querySelector('.msg.live');
+  if (live) $('log').appendChild(live);
   while ($('log').children.length > 30) $('log').firstChild.remove();
   $('log').scrollTop = $('log').scrollHeight;
   return el;
@@ -183,7 +187,7 @@ function bud(title, body = '', mood = '', o = {}) {
 
 // ---------- Buddy's voice ----------
 let voiceReplies = localStorage.getItem('gb-voice-replies') !== 'off';
-let speaking = false, quietUntil = 0, sayLater = null, replying = false, voicePick = null;
+let speaking = false, quietUntil = 0, saidWords = new Set(), sayLater = null, replying = false, voicePick = null;
 const playingNow = () => performance.now() - lastNoteAt < PLAYING_SEC * 1000;
 function pickVoice() {
   const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
@@ -203,6 +207,7 @@ function say(text) {
 function speakNow(t) {
   sayLater = null;
   speechSynthesis.cancel();
+  saidWords = new Set(wordsOf(t));
   const u = new SpeechSynthesisUtterance(t);
   if (voicePick) u.voice = voicePick;
   u.rate = 1.03;
@@ -212,6 +217,16 @@ function speakNow(t) {
   setTimeout(end, 1500 + t.length * 90); // some browsers never send onend
   speaking = true; $('talk').classList.add('speaking');
   speechSynthesis.speak(u);
+}
+const wordsOf = (t) => String(t).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
+/** Is this heard text just Buddy's own voice coming back through the mic? (Then it's not you.)
+ *  Only while Buddy talks and a moment after; most of the words must be ones Buddy just said. */
+function isEcho(text) {
+  if (!speaking && performance.now() > quietUntil + 1500) return false;
+  const w = wordsOf(text);
+  if (!w.length) return true;
+  const same = w.filter((x) => saidWords.has(x)).length;
+  return same / w.length >= 0.6;
 }
 /** Something you did (said, typed, clicked) gets an answer out loud. */
 function asReply(fn) { replying = true; try { return fn(); } finally { replying = false; } }
@@ -1049,6 +1064,7 @@ async function startMic() {
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
   setInterval(() => {
+    if (showEarsTick) showEarsTick();
     runQuietJobs();
     if (listening && lastHitAt && !pausedSeen && !playback && performance.now() - lastHitAt > PAUSE_SEC * 1000) onPause();
     // a reply that waited for you to stop playing
@@ -1059,8 +1075,12 @@ async function startMic() {
   listening = true;
   $('start').textContent = '🎙 Listening';
   $('start').disabled = true;
-  let earState = '';
+  let earState = '', srState = '', srAt = 0;
+  const SR_ERR = { network: 'can’t reach the speech service', 'audio-capture': 'can’t get the mic for voice', 'language-not-supported': 'language not supported' };
   const showEars = () => {
+    const err = srState.startsWith('error:') ? srState.slice(6) : '';
+    if (ears && err) { $('voiceState').innerHTML = `<span class="warn">· voice: ${SR_ERR[err] || err}, retrying</span>`; return; }
+    if (ears && srState === 'speech' && performance.now() - srAt < 4000) { $('voiceState').innerHTML = '<span class="on">· 🎙 hearing you…</span>'; return; }
     $('voiceState').innerHTML = !ears ? '· no voice in this browser (use Chrome or Edge), type instead'
       : earState.startsWith('loading') ? `<span class="on">· 🎙 listening</span> <span class="muted">(Whisper ${earState.replace("loading", "").trim() || "loading"})</span>`
       : earState === 'ready' ? '<span class="on">· 🎙 listening</span> <span class="muted">(Whisper)</span>' : '<span class="on">· 🎙 listening</span>';
@@ -1068,12 +1088,15 @@ async function startMic() {
   ears = startEars({
     sampleRate: ctx.sampleRate,
     onText: (t, alts) => onSpeech(t, alts),
-    onInterim: (t) => { if (t) showLive(t); },
+    // you talking over Buddy: Buddy stops (its own voice coming back is filtered by isEcho)
+    onInterim: (t) => { if (t) { if (speaking && !isEcho(t)) hush(); showLive(t); } },
     onBlocked: () => { $('voiceState').textContent = '· voice blocked, type instead'; },
-    ignore: () => speaking || performance.now() < quietUntil,
+    ignore: isEcho,
     onStatus: (st) => { earState = st; if (ears) showEars(); },
+    onState: (st) => { srState = st; srAt = performance.now(); if (ears) showEars(); },
   });
   showEars();
+  showEarsTick = () => { if (srState === 'speech' && performance.now() - srAt >= 4000) { srState = 'on'; showEars(); } };
   bud('Listening. Play from anywhere.', 'I’ll follow along and keep track. Ask me to zoom in on a part whenever you like.', '', { speak: true });
   if (!hasKey()) showKeyForm();
   redraw();

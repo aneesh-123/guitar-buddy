@@ -6,8 +6,9 @@ import { listen } from './voice.js';
 
 const SR16 = 16000;
 const KEEP_SEC = 15;      // mic audio kept for cutting out what you said
-const PREROLL_SEC = 1.6;
-const GAP_MS = 1100;      // this long with no new words = you finished the sentence  // the browser notices speech this late, so start the clip earlier
+const PREROLL_SEC = 1.6;  // the browser notices speech this late, so start the clip earlier
+const GAP_MS = 1100;      // this long with no new words = you finished the sentence
+const MAX_MS = 7000;      // longest one sentence can be gathered for
 
 /** Average-then-pick resampler to 16 kHz (Whisper's rate). */
 export function to16k(x, sr) {
@@ -32,7 +33,8 @@ export function cleanText(t) {
  * @param {number} o.sampleRate    mic sample rate
  * @param {(text:string, alts:string[], how:string)=>void} o.onText   final words (how: 'whisper' | 'browser')
  * @param {(t:string)=>void} [o.onInterim]
- * @param {()=>boolean} [o.ignore]  e.g. while Buddy is talking
+ * @param {(text:string)=>boolean} [o.ignore]  e.g. Buddy's own voice coming back through the mic
+ * @param {(s:string)=>void} [o.onState]  'on' | 'speech' | 'error:<code>' from the browser's recogniser
  * @param {(s:string)=>void} [o.onStatus]  'loading 34%' | 'ready' | 'off'
  * @param {()=>void} [o.onBlocked]
  * @returns {{feed:(x:Float32Array)=>void} | null}
@@ -78,16 +80,21 @@ export function startEars(o) {
 
   // The browser cuts a sentence into pieces at every little pause. Gather the pieces until you've
   // been quiet for GAP_MS, then hand over the whole sentence (and Whisper hears the whole clip).
-  let parts = [], altsAll = [], interim = '', flushTimer = null;
+  // Never wait more than MAX_MS from the first word: guitar noise can keep the browser's
+  // half-heard words coming forever, and then nothing would ever be handed over.
+  let parts = [], altsAll = [], interim = '', flushTimer = null, firstAt = 0;
   const soFar = () => [...parts, interim].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-  const later = (ms = GAP_MS) => { clearTimeout(flushTimer); flushTimer = setTimeout(flush, ms); };
+  const later = (ms = GAP_MS) => {
+    if (!firstAt) firstAt = performance.now();
+    clearTimeout(flushTimer); flushTimer = setTimeout(flush, Math.max(0, Math.min(ms, firstAt + MAX_MS - performance.now())));
+  };
   async function flush() {
     flushTimer = null;
     if (interim) parts.push(interim); // the browser never finalised the last piece
     const text = parts.join(' ').replace(/\s+/g, ' ').trim();
     const alts = altsAll.length ? altsAll : [text];
     const start = segStart != null ? segStart - PREROLL_SEC * sr : written - 3 * sr;
-    parts = []; altsAll = []; interim = ''; segStart = null;
+    parts = []; altsAll = []; interim = ''; segStart = null; firstAt = 0;
     if (!text) return;
     if (!ready) { o.onText(text, alts, 'browser'); return; }
     const audio = to16k(clip(Math.round(start)), sr);
@@ -105,6 +112,7 @@ export function startEars(o) {
   }, {
     onInterim: (t) => { if (segStart == null) segStart = written; interim = t.trim(); if (o.onInterim) o.onInterim(soFar()); later(GAP_MS + 2000); }, // still talking: wait for the browser's final words
     onBlocked: o.onBlocked,
+    onState: o.onState,
     ignore: o.ignore,
   });
   if (!v) { if (worker) worker.terminate(); return null; }
