@@ -69,18 +69,27 @@ export function listen(onText, o = {}) {
   if (!SR) return null;
   const rec = new SR();
   rec.continuous = true; rec.interimResults = true; rec.lang = navigator.language || 'en-US'; rec.maxAlternatives = 3;
-  let on = true;
+  let on = true, fails = 0;
+  const state = (s) => { if (o.onState) o.onState(s); };
+  rec.onstart = () => state('on');
+  rec.onspeechstart = () => state('speech');
   rec.onresult = (e) => {
-    // o.ignore(): e.g. while the page is talking, so it doesn't hear itself
-    if (o.ignore && o.ignore()) return;
+    fails = 0;
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
+      // o.ignore(text): e.g. the page hearing its own voice. Checked per result, so you can still
+      // talk over it (only words that match what it's saying are dropped).
+      if (o.ignore && o.ignore(r[0].transcript)) continue;
       if (o.onInterim && !r.isFinal) o.onInterim(r[0].transcript);
       if (r.isFinal) onText(r[0].transcript, [...r].map((a) => a.transcript));
     }
   };
-  rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { on = false; if (o.onBlocked) o.onBlocked(); } };
-  rec.onend = () => { if (on) setTimeout(() => { try { rec.start(); } catch { /* already running */ } }, 250); };
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { on = false; if (o.onBlocked) o.onBlocked(); return; }
+    if (e.error !== 'no-speech' && e.error !== 'aborted') { fails++; state('error:' + e.error); }
+  };
+  // Chrome stops every minute or so, and after errors: start again (slower after repeated errors)
+  rec.onend = () => { if (on) setTimeout(() => { try { rec.start(); } catch { /* already running */ } }, fails ? Math.min(5000, 400 * fails) : 250); };
   try { rec.start(); } catch { return null; }
   return { stop() { on = false; rec.stop(); } };
 }
