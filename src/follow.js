@@ -379,6 +379,10 @@ export class TabFollower {
       }
       st.tries++;
       st.wrong.push(n.midi);
+      // A string that's well out of tune puts the right fret closer to the next semitone, so it
+      // reads as "wrong" and never as a hit. If the pitch sits within 3/4 of a semitone of the
+      // expected note, count it towards that string's tuning, so the next ones get judged right.
+      if (this.tuning && !exp.chord && Math.abs(n.midiFloat - exp.midi) < 0.75) this.tuning.observeOnString(exp.string, n.midiFloat, exp.midi);
       this._emit({ type: 'wrong', index: this.index, expected: exp, heardMidi: n.midi, heardName: n.name, heardMidiFloat: n.midiFloat, time: n.time }, out);
     }
     this.recentPlucks = keep;
