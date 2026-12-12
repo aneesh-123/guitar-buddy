@@ -8,7 +8,7 @@
 // bubble offers to focus on it; ignore it and it fades away.
 import { TabFollower, TuningEstimator } from '../src/index.js';
 import { buildSong, buildPart, sectionAt, partRange, barRange, parseCommand, slipsIn, isClean,
-  Progress, locate, troubleBars, decodeSong, PRACTICE_DEFAULTS, timingIn, catchUp, speakable } from '../src/practice.js';
+  Progress, locate, relocate, troubleBars, decodeSong, PRACTICE_DEFAULTS, timingIn, catchUp, speakable } from '../src/practice.js';
 import { timingWords } from '../src/rhythm.js';
 import { SONGS } from './songs.js';
 import { RHYTHMS } from './rhythms.js';
@@ -293,7 +293,7 @@ function zoomTo(s, o = {}) {
     sc = { kind: 'bars', ...r, label: a === b ? `Bar ${a}` : `Bars ${a}–${b}` };
   } else if (s.kind === 'span') sc = { kind: 'span', start: s.start, end: s.end, names: s.names, label: s.names.join(' + ') };
   if (!onSong()) { view = song; if (follower) follow(song.notes, sc.start); }
-  else if (follower) { follower.restart(sc.start); entered = null; wrongRun = 0; }
+  else if (follower) { follower.restart(sc.start); entered = null; wrongRun = 0; heard = []; }
   scope = sc;
   resetFocus();
   hideOffer();
@@ -592,7 +592,7 @@ function pieceAround(slipAt) {
 /** Follow and judge just these notes (part of the bit, or all of it). */
 function setPiece(piece) {
   scope = { kind: 'teach', start: piece.start, end: piece.end, label: lesson ? lesson.full.label : 'this bit' };
-  if (follower) { follower.restart(piece.start); entered = null; wrongRun = 0; }
+  if (follower) { follower.restart(piece.start); entered = null; wrongRun = 0; heard = []; }
   resetFocus();
   zoomAnimUntil = performance.now() + 700;
   redraw();
@@ -606,7 +606,7 @@ function lessonPassed() {
   const st = lesson.pass(r);
   // the bit repeats in the song, so wait at its start for the next go (if you play on instead,
   // the wrong notes find you and teaching stops at the next pause)
-  if (!lesson.over || !onSong()) { follower.restart(scope.start); skipped = new Set(); entered = null; wrongRun = 0; }
+  if (!lesson.over || !onSong()) { follower.restart(scope.start); skipped = new Set(); entered = null; wrongRun = 0; heard = []; }
   applyStep(st);
 }
 
@@ -737,6 +737,33 @@ function findMe() {
     if (sure < 0 || (sure > lesson.full.start - MOVE_ON_NOTES && sure <= lesson.full.end + MOVE_ON_NOTES)) { wrongRun = 0; return; }
     k = sure;
   }
+  moveTo(k);
+}
+
+/**
+ * On every clear pluck: do the last few notes fit somewhere else much better than where I think
+ * you are? Then you jumped (usually back to an earlier bit, to have another go): follow you there
+ * at once, without waiting for wrong notes to pile up. Returns true if it moved.
+ */
+function stillHere() {
+  if (!follower || follower.done || playback) return false;
+  const list = follower.expected;
+  const prefer = zoomed() ? { start: scope.start, end: scope.end } : null;
+  let k = relocate(heard, list, follower.index, { need: 6, minMatch: 5, prefer });
+  if (k < 0 || k >= list.length) return false;
+  // while teaching, stay in the bit unless the notes clearly say you left it (as in findMe)
+  if (lesson && onSong() && (k <= lesson.full.start - MOVE_ON_NOTES || k > lesson.full.end + MOVE_ON_NOTES)) {
+    const sure = relocate(heard, list, follower.index, { need: 8, minMatch: 8, prefer });
+    if (sure < 0 || (sure > lesson.full.start - MOVE_ON_NOTES && sure <= lesson.full.end + MOVE_ON_NOTES)) return false;
+    k = sure;
+  }
+  moveTo(k);
+  lastHitAt = performance.now(); pausedSeen = false;
+  return true;
+}
+
+/** Follow you from note k on (you just played the few notes before it). */
+function moveTo(k) {
   follower.restart(k);
   wrongRun = 0;
   entered = null; // jumped in mid-section: that section's pass doesn't count...
@@ -759,7 +786,7 @@ function findMe() {
 function wholeDone() {
   progress.wholeRun(); save(); runNo++;
   bud('That’s the end of the song. 🎉', 'Go again from anywhere whenever you like.', 'win', { speak: false });
-  follower.restart(0); entered = null; skipped = new Set();
+  follower.restart(0); entered = null; skipped = new Set(); heard = [];
   redraw();
 }
 
@@ -1059,7 +1086,7 @@ async function startMic() {
     // nothing goes in while the speakers play a demo. While Buddy talks the mic stays on, so
     // you can cut in by playing (it stops talking); its voice is kept out in onFollow/onDetectorEvent.
     follower.process(muted ? new Float32Array(x.length) : x);
-    if (checkCatch) { checkCatch = false; tryCatchUp(); }
+    if (checkCatch) { checkCatch = false; if (!stillHere()) tryCatchUp(); }
     if (ears) ears.feed(x);
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
