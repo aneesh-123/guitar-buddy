@@ -243,6 +243,47 @@ export function locate(heard, notes, near = 0, { need = 4, minMatch = 4, prefer 
   return found.reduce((a, b) => (dist(b) < dist(a) ? b : a));
 }
 
+/**
+ * Always-on "are you still where I think you are?" check, run on every clear pluck.
+ * Compares the last few notes heard with the tab just around the follower (a little behind
+ * to a little ahead) and with everywhere else. If they fit somewhere else clearly better,
+ * you've jumped (usually back to an earlier bit): returns the index of the note after that
+ * match, or -1. A dropped or extra note is fine (it lines the notes up loosely), and an octave
+ * slip counts. Among equally good places it takes the one closest to where you were, either way.
+ * @param {number[]} heard  midi numbers, oldest first
+ * @param {number} index    the note the follower is waiting on
+ */
+export function relocate(heard, notes, index, { need = 6, minMatch = 5, margin = 2, behind = 2, ahead = 6, prefer = null } = {}) {
+  const h = heard.slice(-need);
+  if (h.length < need) return -1;
+  const exact = (n, m) => n && (n.midi === m || (n.chord && n.chord.includes(m)));
+  const loose = (n, m) => exact(n, m) || (n && Math.abs(n.midi - m) === 12); // octave slip
+  // how many heard notes line up, in order, with the tab notes just before `end`
+  // (one dropped or extra note allowed). Somewhere new must fit exactly and end on the last
+  // note heard; where you were gets the benefit of the doubt (octave slips, any ending).
+  const score = (end, fits, tight) => {
+    if (end < 1 || (tight && !fits(notes[end - 1], h[need - 1]))) return 0;
+    const w = notes.slice(Math.max(0, end - need - 1), end);
+    const L = Array.from({ length: need + 1 }, () => new Array(w.length + 1).fill(0));
+    for (let i = 1; i <= need; i++) for (let j = 1; j <= w.length; j++)
+      L[i][j] = fits(w[j - 1], h[i - 1]) ? L[i - 1][j - 1] + 1 : Math.max(L[i - 1][j], L[i][j - 1]);
+    return L[need][w.length];
+  };
+  const lo = index - behind, hi = index + ahead;
+  let here = 0;
+  for (let e = Math.max(1, lo); e <= Math.min(notes.length, hi); e++) here = Math.max(here, score(e, loose, false));
+  let best = 0, found = [];
+  for (let e = 1; e <= notes.length; e++) {
+    if (e >= lo && e <= hi) continue;
+    const s = score(e, exact, true);
+    if (s > best) { best = s; found = [e]; } else if (s === best) found.push(e);
+  }
+  if (best < minMatch || best < here + margin) return -1;
+  const inside = prefer ? found.filter((e) => e > prefer.start && e <= prefer.end) : [];
+  const pool = inside.length ? inside : found;
+  return pool.reduce((a, b) => (Math.abs(b - index) < Math.abs(a - index) ? b : a));
+}
+
 /** The few bars around the notes that slipped most in a pass ("that part"). */
 export function troubleBars(song, slipAt) {
   if (!slipAt.length) return null;
