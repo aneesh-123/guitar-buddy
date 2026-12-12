@@ -128,3 +128,34 @@ test('notesText writes short tab notation; speakable skips it', async () => {
   assert.equal(speakable(`Bars 2–3: <span class="tn">${t}</span>. Play it again.`), 'Bars 2 to 3. Play it again.');
   assert.equal(speakable('Missed e2 4 5. Again.'), 'Missed. Again.');
 });
+
+test('always-on check: follows you back to an earlier bit after a few notes, but not on a slip', async () => {
+  const { relocate } = await import('../src/practice.js');
+  // a made-up 32-note line with no repeats
+  const mids = [52, 55, 57, 59, 60, 59, 57, 55, 64, 62, 60, 59, 57, 59, 60, 62, 64, 65, 67, 65, 64, 62, 60, 62, 69, 67, 65, 64, 62, 64, 65, 67];
+  const notes = mids.map((midi, index) => ({ midi, index }));
+  const played = (a, b) => mids.slice(a, b);
+  // playing along at note 24, then going back to note 8 and playing 6 notes from there
+  assert.equal(relocate([...played(18, 24), ...played(8, 14)], notes, 24), 14);
+  // ...also with one note the mic missed
+  assert.equal(relocate([...played(18, 24), ...played(8, 10), ...played(11, 15)], notes, 24), 15);
+  // too few notes in yet: wait
+  assert.equal(relocate([...played(18, 24), ...played(8, 11)], notes, 24), -1);
+  // playing along with one wrong note and an octave slip: stay put
+  assert.equal(relocate([...played(16, 20), 70, mids[21], mids[22] + 12, mids[23]], notes, 24), -1);
+  // the follower a note or two behind or ahead of you: not a jump
+  assert.equal(relocate(played(14, 22), notes, 20), -1);
+  assert.equal(relocate(played(14, 22), notes, 24), -1);
+  // jumped ahead works too
+  assert.equal(relocate([...played(2, 6), ...played(20, 26)], notes, 6), 26);
+});
+
+test('always-on check: in a riff that repeats right after itself, playing the second copy is not a jump back', async () => {
+  const { relocate } = await import('../src/practice.js');
+  const riff = [64, 66, 68, 69, 71, 69, 68, 66];
+  const outro = [59, 61, 62, 64, 57, 59, 61, 52];
+  const notes = [...riff, ...riff, ...outro].map((midi, index) => ({ midi, index }));
+  assert.equal(relocate([...riff.slice(2), ...riff.slice(0, 6)], notes, 14), -1);
+  // back to the riff from the end: goes to the nearest copy (the second one)
+  assert.equal(relocate([...outro, ...riff.slice(0, 6)], notes, 24), 14);
+});
