@@ -120,6 +120,15 @@ test('looser following: catches up when the last few notes heard are a little fu
   assert.equal(speakable('✓ Clean pass through <b>Bars 5–6</b>. 🎉'), 'Clean pass through Bars 5 to 6.');
 });
 
+test('notesText writes short tab notation; speakable skips it', async () => {
+  const { notesText, speakable } = await import('../src/practice.js');
+  const t = notesText([{ string: 2, fret: 2 }, { string: 1, fret: 2 }, { string: 1, fret: 4 }, { string: 1, fret: 5 }]);
+  assert.equal(t, 'B2 → e2 4 5');
+  assert.equal(notesText([{ shape: [{ string: 2, fret: 1 }, { string: 3, fret: 0 }] }, { string: 4, fret: 2 }]), 'B1+G0 → D2');
+  assert.equal(speakable(`Bars 2–3: <span class="tn">${t}</span>. Play it again.`), 'Bars 2 to 3. Play it again.');
+  assert.equal(speakable('Missed e2 4 5. Again.'), 'Missed. Again.');
+});
+
 test('always-on check: follows you back to an earlier bit after a few notes, but not on a slip', async () => {
   const { relocate } = await import('../src/practice.js');
   // a made-up 32-note line with no repeats

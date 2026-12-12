@@ -109,21 +109,21 @@ export class Lesson {
     this.over = false;
   }
 
+  // What to play is shown by the page ("Bars 2–3: B2 → e2 4 5."), so these just say what to do.
   begin() {
-    const L = this.full.label;
     if (this.style === 'copy') {
       this.plan = copyPlan(this.full.start, this.full.end, this.o.chunk);
       this.piece = { start: this.plan[0].start, end: this.plan[0].end };
       this.stage = 'copy';
-      if (this.plan.length === 1) return { say: `${L}. Listen, then copy me.`, mood: 'ask', piece: this.piece, demo: { slow: true } };
-      return { say: `${L}, a few notes at a time. Listen, then copy.`, mood: 'ask', piece: this.piece, demo: { slow: true } };
+      if (this.plan.length === 1) return { say: 'Listen, then play it back.', mood: 'ask', piece: this.piece, demo: { slow: true } };
+      return { say: 'A few notes at a time. Listen, then play it back.', mood: 'ask', piece: this.piece, demo: { slow: true } };
     }
     if (this.style === 'wait') {
       this.stage = 'wait'; this.wait = true;
-      return { say: `${L}. I’ll wait on each note. No rush.`, mood: 'ask', piece: this.piece, wait: true, cursor: null };
+      return { say: 'Play it slowly. I’ll wait on each note.', mood: 'ask', piece: this.piece, wait: true, cursor: null };
     }
     this.stage = 'first';
-    return { say: `${L}. Play it your way first.`, mood: 'ask', piece: this.piece };
+    return { say: 'Play it your way.', mood: 'ask', piece: this.piece };
   }
 
   /** A pass through the current piece: {right,total,slipAt} from passScore. */
@@ -146,7 +146,7 @@ export class Lesson {
     const s = this.stage;
     if (s === 'first') {
       this.stage = 'again';
-      return good ? { say: 'Sounds right. Once more?' } : { say: 'The underlined notes slipped. Again.' };
+      return good ? { say: 'Sounds right. Once more?' } : { say: 'Again.' };
     }
     if (s === 'again' || s === 'speed') {
       if (good) return this.good >= this.o.gotItAfter ? this._done() : { say: 'Good. Again.' };
