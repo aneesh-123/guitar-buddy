@@ -286,8 +286,25 @@ export function catchUp(heard, notes, index, { need = 3, ahead = 8 } = {}) {
   return -1;
 }
 
-/** Text for speaking aloud: no markup, emoji or symbols that sound odd read out. */
+const STRING_NAME = { 1: 'e', 2: 'B', 3: 'G', 4: 'D', 5: 'A', 6: 'E' };
+/** Short tab notation for some notes, string letter then frets: "B2 → e2 4 5". Chords as "B1+G0". */
+export function notesText(notes, max = 10) {
+  const out = []; let cur = null;
+  const list = notes.slice(0, max);
+  for (const n of list) {
+    if (n.shape) { cur = null; out.push(n.shape.map((x) => `${STRING_NAME[x.string]}${x.fret}`).join('+')); continue; }
+    if (cur && cur.string === n.string) { cur.frets.push(n.fret); continue; }
+    cur = { string: n.string, frets: [n.fret] }; out.push(cur);
+  }
+  const txt = out.map((g) => (typeof g === 'string' ? g : `${STRING_NAME[g.string]}${g.frets.join(' ')}`)).join(' → ');
+  return notes.length > max ? `${txt} …` : txt;
+}
+/** Matches tab notation like "B2 → e2 4 5" or "B1+G0" in a sentence. */
+export const TAB_NOTES_RE = /\b[eBGDAE]\d{1,2}(?:(?:\+[eBGDAE]\d{1,2})|(?: \d{1,2}\b))*(?:\s*(?:→|->)\s*[eBGDAE]\d{1,2}(?:(?:\+[eBGDAE]\d{1,2})|(?: \d{1,2}\b))*)*(?: …)?/g;
+
+/** Text for speaking aloud: no markup, emoji, tab notation or symbols that sound odd read out. */
 export function speakable(html) {
   return String(html).replace(/<br\s*\/?>/gi, '. ').replace(/<[^>]+>/g, '').replace(/&[a-z]+;/g, ' ')
-    .replace(/[\u{1F300}-\u{1FAFF}☀-➿️✓♩▶]/gu, '').replace(/–/g, ' to ').replace(/\s+/g, ' ').trim();
+    .replace(TAB_NOTES_RE, '').replace(/:\s*([.!?]|$)/g, '$1').replace(/\(\s*\)/g, '')
+    .replace(/[\u{1F300}-\u{1FAFF}☀-➿️✓♩▶]/gu, '').replace(/–/g, ' to ').replace(/\s+([.,!?])/g, '$1').replace(/\s+/g, ' ').trim();
 }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="version" content="202612110818">
+<meta name="version" content="202612120432">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guitar Buddy · Practice</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -164,27 +164,30 @@
   #talkFoot code { background:var(--surface2); border-radius:6px; padding:1px 7px; font:12px var(--sans); color:var(--fg); white-space:nowrap; display:inline-block; line-height:1.5; }
   #talkFoot .links { white-space:nowrap; }
 
-  /* the focus offer: a small bubble on the side, never in the way */
-  #bubble { position:fixed; z-index:6; bottom:24px; right:calc(max(0px, (100vw - 1320px) / 2) + 28px + 360px + 24px + 12px);
-    width:290px; padding:14px 16px 13px; border-radius:16px; background:var(--surface); border:1px solid var(--line);
-    box-shadow:0 10px 40px rgba(40,30,10,.16), inset 3px 0 0 var(--accent);
-    opacity:0; transform:translateY(12px) scale(.98); pointer-events:none; transition:opacity .45s ease, transform .45s ease; }
-  #bubble.show { opacity:1; transform:none; pointer-events:auto; }
-  #bubble .t { font-weight:600; font-size:14.5px; line-height:1.4; }
-  #bubble .s { color:var(--muted); font-size:13px; margin-top:3px; }
-  #bubble .row { display:flex; gap:8px; margin-top:10px; }
-  #bubble .row button { padding:7px 12px; font-size:13px; border-radius:999px; }
-  #bubble .x { position:absolute; top:6px; right:8px; border:0; background:transparent; color:var(--faint); padding:4px 6px; font-size:15px; }
-  #bubble .timer { position:absolute; left:16px; right:16px; bottom:5px; height:2px; border-radius:1px; background:var(--line); overflow:hidden; }
-  #bubble .timer i { display:block; height:2px; background:var(--accent); width:100%; }
-  #bubble.show .timer i { animation:drain var(--life, 20s) linear forwards; }
-  @keyframes drain { to { width:0; } }
+  /* trouble-spot cards: pile up on the side as Buddy finds spots you keep messing up */
+  #spots { position:fixed; z-index:6; bottom:24px; right:calc(max(0px, (100vw - 1320px) / 2) + 28px + 360px + 24px + 12px);
+    width:236px; display:flex; flex-direction:column; gap:10px; pointer-events:none; }
+  .spot { position:relative; pointer-events:auto; padding:11px 14px 11px; border-radius:14px; background:var(--surface); border:1px solid var(--line);
+    box-shadow:0 10px 32px rgba(40,30,10,.16), inset 3px 0 0 var(--accent); animation:spotin .35s ease-out; }
+  .spot.shake { animation:spotin .35s ease-out, shake .6s .1s ease-in-out; }
+  @keyframes spotin { from { opacity:0; transform:translateX(16px); } to { opacity:1; transform:none; } }
+  @keyframes shake { 0%,100% { transform:none; } 15%,55% { transform:translateX(-6px) rotate(-1deg); } 35%,75% { transform:translateX(6px) rotate(1deg); } }
+  .spot .hey { font-size:11px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--accent); }
+  .spot .where { font-weight:700; font-size:15px; margin-top:2px; }
+  .spot .where span { font-weight:500; color:var(--muted); font-size:13px; }
+  .spot .tn { font:600 13.5px var(--mono); margin-top:4px; color:var(--fg); }
+  .spot .row { display:flex; align-items:center; gap:10px; margin-top:9px; }
+  .spot .row button { padding:6px 12px; font-size:13px; border-radius:999px; }
+  .spot .count { font-size:12px; color:var(--faint); }
+  .spot .x { position:absolute; top:5px; right:7px; border:0; background:transparent; color:var(--faint); padding:4px 6px; font-size:15px; }
+  .msg .tn { font:600 .95em var(--mono); white-space:nowrap; }
+  @media (prefers-reduced-motion: reduce) { .spot, .spot.shake { animation:none; } }
 
   @media (max-width: 920px) {
     .layout { grid-template-columns:minmax(0,1fr); padding:16px; }
     .side { position:static; max-height:none; order:-1; }
     #talk { height:auto; }
-    #bubble { right:16px; bottom:16px; }
+    #spots { right:16px; bottom:16px; }
     header { padding:10px 16px; flex-wrap:wrap; }
     #log { max-height:240px; }
   }
@@ -230,13 +233,8 @@
   </div>
 </aside>
 </main>
-<div id="bubble" role="dialog" aria-live="polite">
-  <button class="x" id="bubbleX" aria-label="Dismiss">×</button>
-  <div class="t" id="bubbleT"></div><div class="s" id="bubbleS"></div>
-  <div class="row"><button class="primary" id="bubbleYes">Teach me</button><button id="bubbleNo">Not now</button></div>
-  <div class="timer"><i></i></div>
-</div>
-<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612110818","../src/compare.js":"../src/compare.js?v=202612110818","../src/detector.js":"../src/detector.js?v=202612110818","../src/fft.js":"../src/fft.js?v=202612110818","../src/follow.js":"../src/follow.js?v=202612110818","../src/index.js":"../src/index.js?v=202612110818","../src/lesson.js":"../src/lesson.js?v=202612110818","../src/notes.js":"../src/notes.js?v=202612110818","../src/practice.js":"../src/practice.js?v=202612110818","../src/rhythm.js":"../src/rhythm.js?v=202612110818","../src/riff.js":"../src/riff.js?v=202612110818","../src/sections.js":"../src/sections.js?v=202612110818","../src/spectral.js":"../src/spectral.js?v=202612110818","../src/tab.js":"../src/tab.js?v=202612110818","../src/teach.js":"../src/teach.js?v=202612110818","../src/tuning.js":"../src/tuning.js?v=202612110818","../src/videosync.js":"../src/videosync.js?v=202612110818","../src/wav.js":"../src/wav.js?v=202612110818","../src/yin.js":"../src/yin.js?v=202612110818","./app.js":"./app.js?v=202612110818","./basicpitch.js":"./basicpitch.js?v=202612110818","./brain.js":"./brain.js?v=202612110818","./ears.js":"./ears.js?v=202612110818","./follow.js":"./follow.js?v=202612110818","./fretboard.js":"./fretboard.js?v=202612110818","./lesson.js":"./lesson.js?v=202612110818","./play.js":"./play.js?v=202612110818","./playback.js":"./playback.js?v=202612110818","./practice.js":"./practice.js?v=202612110818","./quality-worklet.js":"./quality-worklet.js?v=202612110818","./rhythms.js":"./rhythms.js?v=202612110818","./secondear.js":"./secondear.js?v=202612110818","./single.js":"./single.js?v=202612110818","./songs.js":"./songs.js?v=202612110818","./train.js":"./train.js?v=202612110818","./tune.js":"./tune.js?v=202612110818","./video.js":"./video.js?v=202612110818","./voice.js":"./voice.js?v=202612110818","./whisper-worker.js":"./whisper-worker.js?v=202612110818"}}</script>
-<script type="module" src="practice.js?v=202612110818"></script>
+<div id="spots" aria-live="polite"></div>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612120432","../src/compare.js":"../src/compare.js?v=202612120432","../src/detector.js":"../src/detector.js?v=202612120432","../src/fft.js":"../src/fft.js?v=202612120432","../src/follow.js":"../src/follow.js?v=202612120432","../src/index.js":"../src/index.js?v=202612120432","../src/lesson.js":"../src/lesson.js?v=202612120432","../src/notes.js":"../src/notes.js?v=202612120432","../src/practice.js":"../src/practice.js?v=202612120432","../src/rhythm.js":"../src/rhythm.js?v=202612120432","../src/riff.js":"../src/riff.js?v=202612120432","../src/sections.js":"../src/sections.js?v=202612120432","../src/spectral.js":"../src/spectral.js?v=202612120432","../src/tab.js":"../src/tab.js?v=202612120432","../src/teach.js":"../src/teach.js?v=202612120432","../src/tuning.js":"../src/tuning.js?v=202612120432","../src/videosync.js":"../src/videosync.js?v=202612120432","../src/wav.js":"../src/wav.js?v=202612120432","../src/yin.js":"../src/yin.js?v=202612120432","./app.js":"./app.js?v=202612120432","./basicpitch.js":"./basicpitch.js?v=202612120432","./brain.js":"./brain.js?v=202612120432","./ears.js":"./ears.js?v=202612120432","./follow.js":"./follow.js?v=202612120432","./fretboard.js":"./fretboard.js?v=202612120432","./lesson.js":"./lesson.js?v=202612120432","./play.js":"./play.js?v=202612120432","./playback.js":"./playback.js?v=202612120432","./practice.js":"./practice.js?v=202612120432","./quality-worklet.js":"./quality-worklet.js?v=202612120432","./rhythms.js":"./rhythms.js?v=202612120432","./secondear.js":"./secondear.js?v=202612120432","./single.js":"./single.js?v=202612120432","./songs.js":"./songs.js?v=202612120432","./train.js":"./train.js?v=202612120432","./tune.js":"./tune.js?v=202612120432","./video.js":"./video.js?v=202612120432","./voice.js":"./voice.js?v=202612120432","./whisper-worker.js":"./whisper-worker.js?v=202612120432"}}</script>
+<script type="module" src="practice.js?v=202612120432"></script>
 </body>
 </html>
