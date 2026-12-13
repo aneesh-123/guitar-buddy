@@ -96,8 +96,11 @@ function showTry(t) {
 }
 
 function sayTry(t) {
-  if (t.good) return { cls: 'good', txt: t.unheard.length ? `All right (didn’t catch note ${t.unheard[0] + 1}, not counted).` : 'All 12 right.'.replace('12', notes.length) };
-  if (t.unsure) return { cls: '', txt: `Didn’t hear enough to judge (missed ${t.unheard.length} of ${notes.length}). Try again, maybe a bit closer or louder.` };
+  const list = (ix) => ix.map((i) => i + 1).join(ix.length === 2 ? ' and ' : ', ');
+  if (t.good) return { cls: 'good', txt: t.unheard.length ? `All right. (I didn’t catch note ${list(t.unheard)}. Not counted against you.)` : `All ${notes.length} right.` };
+  if (t.unsure && t.stoppedAt != null) return { cls: '', txt: `You stopped after note ${t.stoppedAt}. Play it from the top when you’re ready.` };
+  if (t.unsure && t.startedAt != null) return { cls: '', txt: `I only heard from note ${t.startedAt + 1} on. Start from note 1 so I can follow.` };
+  if (t.unsure) return { cls: '', txt: `Nothing sounded wrong, but I didn’t catch ${t.unheard.length} notes (${list(t.unheard)}), so I can’t be sure. My miss, not yours.` };
   const bits = t.wrong.map((i) => `note ${i + 1} should be ${fretName(notes[i])}, heard ${heardAs(notes[i], t.verdicts[i].heard)}`);
   for (const s of t.stray) bits.push(`an extra ${midiToName(s.midi)} before note ${s.before + 1}`);
   return { cls: 'bad', txt: bits.join('; ').replace(/^./, (c) => c.toUpperCase()) + '.' };
@@ -120,7 +123,7 @@ function addTry(t) {
   row.className = 'try';
   const dots = t.verdicts.map((v) => `<span class="${v.verdict[0]}">${v.verdict === 'right' ? '●' : v.verdict === 'wrong' ? '✕' : '○'}</span>`).join('');
   row.innerHTML = `<span class="t">Try ${k}</span><span class="dots">${dots}</span><span class="what muted"></span>
-    <span class="muted" style="font-size:13px">Heard you right?</span><button data-a="yes">✓ Yes</button><button data-a="no">✗ No</button>`;
+    <span class="muted" style="font-size:13px">Is that what you played?</span><button data-a="yes">✓ Yes</button><button data-a="no">✗ No, it got it wrong</button>`;
   row.querySelector('.what').textContent = say.txt;
   row.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -134,7 +137,7 @@ function addTry(t) {
 function summary() {
   const answered = tries.filter((t) => t.answer);
   const yes = answered.filter((t) => t.answer === 'yes').length;
-  $('summary').textContent = `${tries.length} tries · ${answered.length ? `heard you right ${yes} of ${answered.length}` : 'answer ✓/✗ on each'}`;
+  $('summary').textContent = `${tries.length} tries · ${answered.length ? `it got ${yes} of ${answered.length} right` : 'tap ✓/✗ on each'}`;
 }
 
 // ---------- mic + recording ----------
