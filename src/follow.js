@@ -53,6 +53,7 @@ export const FOLLOW_DEFAULTS = {
   softChangeDb: 4,       // ...or the pitch just appeared with a sudden level change (a new note damped the old one)
   softHold: 3,           // good looks in a row needed (with the poll, ~150 ms after the pluck)
   softMaxSpreadCents: 20, // pitch must stay this steady across them (a string does; a voice glides)
+  noOnsetGapSec: 0.04,   // a clear new note with no onset within this of it: judge it as a pluck anyway
   wrongSettleSec: 0.26,  // only call a note wrong once the voice check had time to retract it
   resyncLookahead: 2,
   resync: true,          // if they clearly play the next note, mark this one missed and catch up
@@ -88,6 +89,7 @@ export class TabFollower {
     this.legatoHold = 0;
     this.nextPoll = 0;
     this.lastHitT = -1;
+    this.lastOnsetT = -1;
     this.recentPlucks = [];
     this.missedOnsets = [];
     this.confirms = [];
@@ -115,13 +117,30 @@ export class TabFollower {
         if (this.hold) { this.hold.later.push(ev.time); continue; } // judged once the shape is settled
         const w = this.pending[0];
         if (w && w.chord && ev.time - w.t >= this.o.chordLookSec) { w.later.push(ev.time); continue; } // shape first
+        this.lastOnsetT = ev.time;
         this._queueOnset(ev.time);
       } else if (ev.type === 'notecancel') {
         this.recentPlucks = this.recentPlucks.filter((n) => n !== ev.note);
+      } else if (ev.type === 'noteon' && ev.note.technique !== 'pick') {
+        // No onset, just a new pitch: the detector calls it legato. A softer pluck while the last
+        // note still rings looks the same, so if it's the note it's waiting on (or one of the next
+        // few, when gliding), judge it like a pluck, with the same checks.
+        const t = ev.note.time, ahead = this.o.judgeAhead || 0;
+        // (the same pitch as the note just taken is that note still ringing, never a new pluck)
+        const prev = this.expected[this.index - 1];
+        const next = this.expected.slice(this.index, this.index + 1 + ahead)
+          .filter((e) => !e.chord && e.technique !== 'legato' && !(prev && (prev.chord || [prev.midi]).includes(e.midi)));
+        if (!this.hold && !this.pending.length && t - this.lastOnsetT > this.o.noOnsetGapSec && t > this.lastHitT + this.o.noOnsetGapSec
+          && next.some((e) => e.midi === ev.note.midi)) this._queueOnset(t);
       } else if (ev.type === 'noteon' && ev.note.technique === 'pick') {
         // The general detector (which rejects voices) heard a clear pluck. If that
         // onset didn't turn out to be the expected note, it's a wrong note.
         this.recentPlucks.push(ev.note);
+        // A note a bit softer than the one still ringing can make no onset of its own, though the
+        // detector clearly hears its new pitch. Judge it like an onset then (same checks), so a
+        // right note isn't lost and the follower doesn't fall behind.
+        const t = ev.note.time;
+        if (!this.hold && !this.pending.length && t - this.lastOnsetT > this.o.noOnsetGapSec && t > this.lastHitT + this.o.noOnsetGapSec) this._queueOnset(t);
         this._checkWrong(out);
       }
     }

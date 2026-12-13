@@ -273,3 +273,31 @@ test('glide: a note it never hears (misheard or skipped) is stepped over when th
   for (let i = 0; i < audio.length; i += 128) g.process(audio.subarray(i, i + 128));
   assert.equal(g.index, 3);
 });
+
+test('a note a bit quieter than the one still ringing is heard (Gerudo bars 26-27, fast)', async () => {
+  const { renderNotes, rng, noise, mixInto } = await import('./synth.js');
+  const { parseTab } = await import('../src/tab.js');
+  const { notes } = parseTab(`e|-5-4-5-----4-5-7-5-4-|-5-4-5--|
+B|---------7-----------|--------|
+G|---------------------|--------|
+D|---------------------|--------|
+A|---------------------|--------|
+E|---------------------|--------|`);
+  const beats = [0, .25, .5, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.25, 4.5];
+  let clean = 0, wrongs = 0;
+  const N = 10, spb = 60 / 90;
+  for (let s = 1; s <= N; s++) {
+    const r = rng(s * 7);
+    const played = notes.map((n, i) => ({ time: 0.5 + beats[i] * spb + (r() * 2 - 1) * 0.02, midi: n.midi, cents: (r() * 2 - 1) * 12, amp: 0.12 + 0.15 * r() }));
+    const audio = renderNotes(played, { seed: s });
+    mixInto(audio, noise(audio.length, 0.004, s), 0);
+    const f = new TabFollower({ sampleRate: 48000, expected: notes, detector: { aboveNoiseDb: 10 } });
+    const evs = [];
+    for (let i = 0; i < audio.length; i += 128) evs.push(...f.process(audio.subarray(i, i + 128)));
+    const w = evs.filter((e) => e.type === 'wrong').length, m = evs.filter((e) => e.type === 'missed').length;
+    wrongs += w;
+    if (f.done && !w && !m) clean++;
+  }
+  assert.equal(wrongs, 0);
+  assert.ok(clean >= 8, `only ${clean}/${N} clean (was 0/10 before the fix)`);
+});

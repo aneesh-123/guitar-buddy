@@ -159,3 +159,17 @@ test('always-on check: in a riff that repeats right after itself, playing the se
   // back to the riff from the end: goes to the nearest copy (the second one)
   assert.equal(relocate([...outro, ...riff.slice(0, 6)], notes, 24), 14);
 });
+
+test('looser following: a repeating riff never makes it skip ahead', async () => {
+  const { catchUp } = await import('../src/practice.js');
+  // Gerudo-style cell played twice: 66 68 69 62 | 66 68 69 62
+  const notes = [66, 68, 69, 62, 66, 68, 69, 62, 59].map((midi, index) => ({ midi, index }));
+  // the follower already took 68 (waiting on note 2): 66 68 also fits notes 4-5, but stay
+  assert.equal(catchUp([66, 68], notes, 2, { need: 2 }), -1);
+  // the mic heard 68 before the follower took it (still waiting on note 1): go to 2, not 6
+  assert.equal(catchUp([66, 68], notes, 1, { need: 2 }), 2);
+  // ...even if the note before was misheard
+  assert.equal(catchUp([60, 68], notes, 1, { need: 2 }), -1);
+  // a real catch-up still works: waiting on 69 (note 2), heard 62 66 -> at note 5
+  assert.equal(catchUp([62, 66], notes, 2, { need: 2 }), 5);
+});
