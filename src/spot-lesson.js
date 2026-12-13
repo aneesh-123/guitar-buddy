@@ -83,6 +83,7 @@ export class SpotLesson {
     this.slips = new Map(); // note index -> tries in a row it slipped
     this.drill = null;    // {start,end,note,good}
     this.done = false;
+    this.gate = null;      // optional (range) => may it move on? (memorize mode)
     this.low = Math.min(...this.notes.map((n) => n.fret));
   }
 
@@ -134,6 +135,11 @@ export class SpotLesson {
           return { say: `That’s it. Back to ${this._label().replace(/^Notes/, 'notes').replace(/^All/, 'all')}.`, range: this.range, mood: 'good', marks };
         }
         return { say: 'Good. Once more.', range: r, mood: 'good', marks };
+      }
+      // memorize mode: you move on only once you've played it with every note hidden
+      if (this.good >= this.o.goodInARow && this.gate && !this.gate(r)) {
+        this.good = this.o.goodInARow - 1;
+        return { say: 'Good. One more from memory.', range: r, mood: 'good', marks };
       }
       if (this.good >= this.o.goodInARow) {
         if (this.k === this.pieces.length - 1) { this.done = true; return { say: 'You’ve got bars 26–27! 🎉', range: r, mood: 'win', marks }; }
