@@ -356,7 +356,7 @@ addEventListener('keydown', e => {
     }
   }
   keys[e.code] = true;
-  if (e.code === 'Space') { e.preventDefault(); if (me.onGround) { me.vy = 7.2; me.onGround = false; } }
+  if (e.code === 'Space') { e.preventDefault(); if (me.onGround) { me.vy = 8; me.onGround = false; } }
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 let camYaw = 0, camPitch = .38, camDist = 9;
@@ -798,7 +798,7 @@ function setAuto(on) {
   if (on) director();
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const readTime = el => Math.max(1400, Math.min(5000, el.textContent.length * 38));
+const readTime = el => Math.max(2200, Math.min(7000, el.textContent.length * 55));
 async function walkTo(x, z, near = .45) {
   auto.target = { x, z, near };
   const t0 = performance.now();
@@ -807,6 +807,7 @@ async function walkTo(x, z, near = .45) {
     await sleep(60);
   }
   auto.target = null;
+  await sleep(500);
 }
 async function climbTo(x, z) {
   if (me.y < .9) await walkTo(x, x > 7 ? 3.4 : Math.max(z + 6.8, 7.4), .8);
@@ -917,7 +918,7 @@ function frame(now) {
   }
   const moving = wx || wz;
   if (moving) {
-    const speed = (keys.ShiftLeft || auto.on ? 9 : 7) * dt;
+    const speed = (keys.ShiftLeft ? 11 : auto.on ? 5 : 7) * dt;
     const nx = me.x + wx * speed, nz = me.z + wz * speed, ox = me.x, oz = me.z;
     const step = .6;
     // only the guitar blocks you; the sound landscape is always walkable (you just ride up the stripes)
@@ -925,7 +926,8 @@ function frame(now) {
     if (ok(nx, nz)) { me.x = nx; me.z = nz; }
     else if (ok(nx, me.z)) me.x = nx;
     else if (ok(me.x, nz)) me.z = nz;
-    if (auto.on && me.x === ox && me.z === oz && me.onGround) { me.vy = 7.2; me.onGround = false; }   // autopilot hops onto the guitar
+    // autopilot hops onto the guitar when the guitar is right in front of it
+    if (auto.on && me.onGround && guitarTop(ox + wx * .7, oz + wz * .7) > me.y + step) { me.vy = 8; me.onGround = false; }
     me.yaw = Math.atan2(wx, wz); me.walk += dt * 11;
     if (auto.on && !camFocus && !camSwing && !dragging) { let d = me.yaw + Math.PI - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw += d * Math.min(1, dt * 1.2); }
   } else me.walk *= .85;
