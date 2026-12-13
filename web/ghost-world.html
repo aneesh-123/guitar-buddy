@@ -39,6 +39,7 @@ button.primary kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
 .autopill { position: fixed; left: 16px; bottom: 16px; background: #fff; border: 2px solid #1b1f2a; border-radius: 999px; padding: 10px 16px; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.15); cursor: pointer; }
 .autopill.on { background: #1b1f2a; color: #fff; }
 .autopill.on kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
+.repeat { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); font-size: 13px; padding: 7px 12px; background: rgba(255,255,255,.92); box-shadow: 0 2px 10px rgba(0,0,0,.1); }
 .road { position: fixed; right: 16px; top: 14px; background: rgba(255,255,255,.9); border-radius: 14px; padding: 10px 12px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,.1); pointer-events: none; min-width: 200px; }
 .road .rt { font: 700 11px/1 "Bricolage Grotesque", system-ui; letter-spacing: .06em; text-transform: uppercase; color: #6b7385; margin-bottom: 6px; }
 .road .rs { display: flex; gap: 8px; align-items: center; padding: 2px 0; color: #8b90a0; }
@@ -62,9 +63,10 @@ button.more { font-size: 12px; padding: 5px 10px; margin-top: 8px; background: #
 </head>
 <body>
 <canvas id="world"></canvas>
-<div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer with <kbd>1</kbd> <kbd>2</kbd> or <kbd>Enter</kbd> · <kbd>M</kbd> more · <kbd>P</kbd> auto-play</div>
+<div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer with <kbd>1</kbd> <kbd>2</kbd> or <kbd>Enter</kbd> · <kbd>M</kbd> more · <kbd>R</kbd> repeat bot · <kbd>P</kbd> auto-play</div>
 <button class="autopill" id="autopill" hidden></button>
 <div class="road" id="road" hidden></div>
+<button class="repeat" id="repeat" hidden>💬 What did the bot say? <kbd>R</kbd></button>
 <div class="goal" id="goal">Go pluck the giant guitar's thickest string</div>
 <div class="prompt" id="prompt" hidden></div>
 <div class="bubble" id="bubble" hidden></div>
@@ -336,6 +338,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.code === 'KeyP' && !e.repeat) { setAuto(!auto.on); return; }
+  if (e.code === 'KeyR' && !e.repeat) { repeatSay(); return; }
   if (auto.on && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE'].includes(e.code)) setAuto(false);
   if (e.code === 'KeyM' && !e.repeat) { const m = (!ui.bubble.hidden && ui.bubble.querySelector('[data-more]')) || (!ui.card.hidden && ui.card.querySelector('[data-more]')); if (m) { m.click(); return; } }
   if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -407,14 +410,19 @@ let bubbleAnchor = null;
 const btns = opts => opts.length ? `<div class="opts">${opts.map((o, i) => `<button data-i="${i}" class="${o.primary ? 'primary' : ''}">${opts.length > 1 ? `<kbd>${i + 1}</kbd> ` : ''}${o.label}${opts.length === 1 ? ' <kbd>Enter</kbd>' : ''}</button>`).join('')}</div>` : '';
 const moreBtn = more => more ? `<button class="more" data-more>More <kbd>M</kbd></button>` : '';
 function wireMore(el, more) { const b = el.querySelector('[data-more]'); if (b) b.onclick = () => { b.outerHTML = `<div class="moretext">${more}</div>`; }; }
-function say(html, opts = [], more = '') {
+let lastSay = null;
+const repeatEl = document.getElementById('repeat');
+function say(html, opts = [], more = '', isRepeat = false) {
+  if (!isRepeat) lastSay = { html, more };
+  repeatEl.hidden = true;
   ui.bubble.innerHTML = `<div class="who">Listener bot</div><div>${html}</div>${moreBtn(more)}` + btns(opts);
   wireMore(ui.bubble, more);
   ui.bubble.hidden = false; ui.bubble.classList.remove('fade'); void ui.bubble.offsetWidth; ui.bubble.classList.add('fade');
   ui.bubble.querySelectorAll('button').forEach(b => b.onclick = () => opts[+b.dataset.i].go());
   bubbleAnchor = robot; robotTalk();
 }
-function hush() { ui.bubble.hidden = true; bubbleAnchor = null; }
+function hush() { ui.bubble.hidden = true; bubbleAnchor = null; if (lastSay && started) repeatEl.hidden = false; }
+function repeatSay() { if (lastSay && ui.bubble.hidden) say(lastSay.html, [{ label: 'OK', primary: true, go: hush }], lastSay.more, true); }
 let cardKey = null;
 function card(key, title, html, opts = [], color = '#1b1f2a', more = '') {
   if (key === cardKey) return; cardKey = key;
@@ -781,6 +789,7 @@ function storyTick() {
 // ---------- auto-play: the character plays itself; any move key takes over ----------
 const auto = { on: false, target: null, vE: false, running: false, blocked: 0 };
 const autoEl = document.getElementById('autopill');
+repeatEl.onclick = () => { repeatSay(); repeatEl.blur(); canvas.focus(); };
 autoEl.onclick = () => { setAuto(!auto.on); autoEl.blur(); canvas.focus(); };
 function setAuto(on) {
   auto.on = on; if (!on) { auto.target = null; auto.vE = false; }
