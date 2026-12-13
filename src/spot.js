@@ -33,6 +33,18 @@ export function passageFromSong(song, from, to = from) {
   return { from, to, notes, beats, bpm: song.bpm || null };
 }
 
+/** Did the judge hear what you meant to play? intent: 'clean' | 'any' | 'wrong:<i>:<midi>' | 'skip:<i>' */
+export function heardMeant(intent, t) {
+  const blamed = t.wrong.length + t.stray.length > 0;
+  if (intent === 'clean') return t.good;
+  if (intent === 'any') return !t.good && !t.unsure;
+  const [kind, i, m] = intent.split(':');
+  if (kind === 'wrong') return t.wrong.includes(+i) && t.verdicts[+i].heard === +m;
+  if (kind === 'skip') return !blamed && t.unheard.includes(+i);
+  return null;
+}
+
+
 /** Could this pitch be you playing (a slip included), or is it too far from every note of the bit? */
 export function plausible(midi, notes, far = SPOT_DEFAULTS.farSemis) {
   return notes.some((n) => Math.abs(n.midi - midi) <= far);
