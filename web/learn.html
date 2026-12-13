@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="version" content="202612130238">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guitar Buddy · Learn</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg:#f6f4ef; --surface:#ffffff; --surface2:#f1eee7; --fg:#1d1b18; --muted:#77716a; --faint:#a39d94; --line:#e6e1d8;
+    --accent:#d9770f; --accentbg:#fdf0e1; --accentfg:#ffffff;
+    --ok:#1f8a55; --okbg:#e3f4ea; --cur:#d9770f; --curbg:#fde7cc; --warn:#c2410c; --warnbg:#fdebdf;
+    --shadow:0 1px 2px rgba(40,30,10,.05), 0 6px 24px rgba(40,30,10,.06);
+    --sans:'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --mono:'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg:#111214; --surface:#191b1f; --surface2:#202328; --fg:#ecebe8; --muted:#9a978f; --faint:#66635d; --line:#2a2d33;
+    --accent:#f59e3b; --accentbg:#2e2216; --accentfg:#1a1206;
+    --ok:#4fd08a; --okbg:#15291e; --cur:#f8b061; --curbg:#3a2a15; --warn:#ff8a5b; --warnbg:#38201a;
+    --shadow:0 1px 2px rgba(0,0,0,.3), 0 8px 30px rgba(0,0,0,.25);
+  } }
+  * { box-sizing:border-box; }
+  body { background:var(--bg); color:var(--fg); font:15px/1.5 var(--sans); margin:0; -webkit-font-smoothing:antialiased; }
+  .muted { color:var(--muted); }
+  button { font:500 14px/1 var(--sans); padding:9px 14px; border-radius:10px; border:1px solid var(--line);
+    background:var(--surface); color:var(--fg); cursor:pointer; }
+  button:hover { border-color:var(--faint); background:var(--surface2); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--accentfg); font-weight:600; }
+  button:disabled { cursor:default; opacity:.6; }
+  header { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:12px; padding:12px 28px;
+    background:color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
+  h1 { font-size:17px; font-weight:700; margin:0; display:flex; align-items:center; gap:10px; }
+  h1 .logo { width:30px; height:30px; border-radius:9px; background:var(--accent); color:var(--accentfg); display:grid; place-items:center; font-size:16px; }
+  h1 .sep { color:var(--faint); font-weight:400; }
+  .grow { flex:1; }
+  #meter { display:inline-block; width:80px; height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
+  #meterFill { height:6px; width:0; background:var(--ok); border-radius:3px; transition:width .12s; }
+  main { max-width:980px; margin:0 auto; padding:22px 28px 60px; display:flex; flex-direction:column; gap:18px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:16px; box-shadow:var(--shadow); padding:18px 20px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; font-weight:600; }
+  #steps li { margin:4px 0; }
+  #micInfo { font-size:13px; }
+  #micInfo .bad { color:var(--warn); font-weight:600; }
+  #micInfo .good { color:var(--ok); }
+
+  /* the passage: one row per string used, note boxes in time order */
+  #passage { overflow-x:auto; padding:6px 0 4px; }
+  .strip { display:grid; gap:6px 6px; align-items:center; }
+  .sname { font:600 14px var(--mono); color:var(--muted); width:22px; }
+  .slot { height:46px; border-bottom:2px solid var(--line); position:relative; }
+  .note { position:absolute; inset:4px 2px; display:grid; place-items:center; border-radius:10px; font:700 19px var(--mono);
+    background:var(--surface2); border:2px solid transparent; transition:background .2s, border-color .2s; }
+  .note.cur { border-color:var(--cur); background:var(--curbg); }
+  .note.right { background:var(--okbg); color:var(--ok); }
+  .note.wrong { background:var(--warnbg); color:var(--warn); border-color:var(--warn); }
+  .note.unheard { background:transparent; border:2px dashed var(--faint); color:var(--faint); }
+  .note .got { position:absolute; bottom:-19px; font:600 11px var(--sans); color:var(--warn); white-space:nowrap; }
+  .barline { width:2px; background:var(--faint); align-self:stretch; }
+  .num { font:500 11px var(--sans); color:var(--faint); text-align:center; }
+  #verdict { font-size:18px; font-weight:600; min-height:28px; margin-top:22px; }
+  #verdict.good { color:var(--ok); } #verdict.bad { color:var(--warn); }
+
+  #tries { display:flex; flex-direction:column; gap:8px; }
+  .try { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--line); border-radius:12px; flex-wrap:wrap; }
+  .try .t { font-weight:600; min-width:64px; }
+  button.mode { font-size:16px; padding:12px 22px; border-width:2px; }
+  button.mode.on { border-color:var(--accent); background:var(--accentbg); font-weight:700; }
+  .try .meant { font-size:13px; padding:3px 8px; border-radius:8px; background:var(--surface2); }
+  .try .meant.ok { background:var(--okbg); color:var(--ok); } .try .meant.miss { background:var(--warnbg); color:var(--warn); }
+  .try .what { flex:1; min-width:200px; }
+  .try .dots { font:600 13px var(--mono); letter-spacing:2px; }
+  .dots .r { color:var(--ok); } .dots .w { color:var(--warn); } .dots .u { color:var(--faint); }
+  .try button { padding:6px 10px; font-size:13px; }
+  .try button.on { background:var(--accent); color:var(--accentfg); border-color:var(--accent); }
+  #summary { font-size:14px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+
+  .note.off { opacity:.25; }
+  #pieces { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  #pieces button { font:600 13px var(--sans); padding:7px 11px; }
+  #pieces button.on { border-color:var(--accent); background:var(--accentbg); }
+  #pieces button.done { color:var(--ok); }
+  #coach { font-size:21px; font-weight:600; line-height:1.35; min-height:58px; margin:26px 0 6px; }
+  #coach.good { color:var(--ok); } #coach.nudge { color:var(--warn); } #coach.win { color:var(--ok); }
+  #fingers { font-size:13px; }
+  .tools { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="logo">🎸</span> Guitar Buddy <span class="sep">/</span> <span id="title">Learn</span></h1>
+  <span class="grow"></span>
+  <span class="muted" style="font-size:13px">mic</span> <span id="meter"><span id="meterFill"></span></span>
+  <button id="start" class="primary">🎙 Start</button>
+</header>
+<main>
+  <section class="card">
+    <div id="pieces"></div>
+    <div id="passage"></div>
+    <div id="coach">Press Start. Buddy teaches these bars a few notes at a time.</div>
+    <div id="fingers" class="muted"></div>
+    <div class="tools">
+      <button id="hear">🔊 Hear it</button>
+      <button id="slow">🐢 Slower</button>
+      <button id="talk">🔈 Voice on</button>
+      <a href="spot.html" class="muted" style="font-size:13px; align-self:center; margin-left:auto">Hearing check</a>
+    </div>
+  </section>
+</main>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612130238","../src/compare.js":"../src/compare.js?v=202612130238","../src/detector.js":"../src/detector.js?v=202612130238","../src/fft.js":"../src/fft.js?v=202612130238","../src/follow.js":"../src/follow.js?v=202612130238","../src/index.js":"../src/index.js?v=202612130238","../src/lesson.js":"../src/lesson.js?v=202612130238","../src/notes.js":"../src/notes.js?v=202612130238","../src/practice.js":"../src/practice.js?v=202612130238","../src/rhythm.js":"../src/rhythm.js?v=202612130238","../src/riff.js":"../src/riff.js?v=202612130238","../src/sections.js":"../src/sections.js?v=202612130238","../src/spectral.js":"../src/spectral.js?v=202612130238","../src/spot-lesson.js":"../src/spot-lesson.js?v=202612130238","../src/spot.js":"../src/spot.js?v=202612130238","../src/tab.js":"../src/tab.js?v=202612130238","../src/teach.js":"../src/teach.js?v=202612130238","../src/tuning.js":"../src/tuning.js?v=202612130238","../src/videosync.js":"../src/videosync.js?v=202612130238","../src/wav.js":"../src/wav.js?v=202612130238","../src/yin.js":"../src/yin.js?v=202612130238","./app.js":"./app.js?v=202612130238","./basicpitch.js":"./basicpitch.js?v=202612130238","./brain.js":"./brain.js?v=202612130238","./ears.js":"./ears.js?v=202612130238","./follow.js":"./follow.js?v=202612130238","./fretboard.js":"./fretboard.js?v=202612130238","./learn.js":"./learn.js?v=202612130238","./lesson.js":"./lesson.js?v=202612130238","./play.js":"./play.js?v=202612130238","./playback.js":"./playback.js?v=202612130238","./practice.js":"./practice.js?v=202612130238","./quality-worklet.js":"./quality-worklet.js?v=202612130238","./rhythms.js":"./rhythms.js?v=202612130238","./secondear.js":"./secondear.js?v=202612130238","./single.js":"./single.js?v=202612130238","./songs.js":"./songs.js?v=202612130238","./spot.js":"./spot.js?v=202612130238","./train.js":"./train.js?v=202612130238","./tune.js":"./tune.js?v=202612130238","./video.js":"./video.js?v=202612130238","./voice.js":"./voice.js?v=202612130238","./whisper-worker.js":"./whisper-worker.js?v=202612130238"}}</script>
+<script type="module" src="learn.js?v=202612130238"></script>
+</body>
+</html>
