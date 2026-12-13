@@ -14,7 +14,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe3f2; fon
 canvas#world { display: block; width: 100vw; height: 100vh; cursor: grab; }
 canvas#world:active { cursor: grabbing; }
 .hud { position: fixed; left: 16px; top: 14px; background: rgba(255,255,255,.82); border-radius: 12px; padding: 8px 12px;
-  font-size: 13px; line-height: 1.5; box-shadow: 0 2px 10px rgba(0,0,0,.08); pointer-events: none; max-width: 420px; }
+  font-size: 13px; line-height: 1.5; box-shadow: 0 2px 10px rgba(0,0,0,.08); pointer-events: none; max-width: 470px; }
 .hud b { font-weight: 600; }
 kbd { font: 600 11px/1 ui-monospace, Menlo, monospace; background: #fff; border: 1px solid #c9ced8; border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; }
 .goal { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); background: #1b1f2a; color: #fff; border-radius: 999px;
@@ -36,7 +36,12 @@ button.primary kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
 .card h3 { margin: 0 0 4px; font: 800 20px/1.15 "Bricolage Grotesque", system-ui; }
 .card p { margin: 0; }
 .card .opts { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
-.autopill { position: fixed; left: 16px; bottom: 16px; background: #fff; border: 2px solid #1b1f2a; border-radius: 999px; padding: 10px 16px; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.15); cursor: pointer; }
+.autobar { position: fixed; left: 16px; bottom: 16px; display: flex; gap: 8px; align-items: center; }
+.spd { display: flex; align-items: center; gap: 4px; background: #fff; border-radius: 999px; padding: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.15); font: 600 13px/1 ui-monospace, Menlo, monospace; }
+.spd { padding: 8px 12px; gap: 8px; }
+.spd input { width: 130px; accent-color: #1b1f2a; }
+.spd span { min-width: 34px; text-align: center; }
+.autopill { background: #fff; border: 2px solid #1b1f2a; border-radius: 999px; padding: 10px 16px; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.15); cursor: pointer; }
 .autopill.on { background: #1b1f2a; color: #fff; }
 .autopill.on kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
 .repeat { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); font-size: 13px; padding: 7px 12px; background: rgba(255,255,255,.92); box-shadow: 0 2px 10px rgba(0,0,0,.1); }
@@ -63,8 +68,8 @@ button.more { font-size: 12px; padding: 5px 10px; margin-top: 8px; background: #
 </head>
 <body>
 <canvas id="world"></canvas>
-<div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer with <kbd>1</kbd> <kbd>2</kbd> or <kbd>Enter</kbd> · <kbd>M</kbd> more · <kbd>R</kbd> repeat bot · <kbd>P</kbd> auto-play</div>
-<button class="autopill" id="autopill" hidden></button>
+<div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer with <kbd>1</kbd> <kbd>2</kbd> or <kbd>Enter</kbd> · <kbd>M</kbd> more · <kbd>R</kbd> repeat bot · <kbd>P</kbd> auto-play <kbd>[</kbd><kbd>]</kbd> speed</div>
+<div class="autobar" id="autobar" hidden><button class="autopill" id="autopill"></button><label class="spd" title="Auto-play speed ([ and ] keys)">🐢<input type="range" id="spd" min="0.5" max="3" step="0.25" value="1">🐇<span id="spdval">1×</span></label></div>
 <div class="road" id="road" hidden></div>
 <button class="repeat" id="repeat" hidden>💬 What did the bot say? <kbd>R</kbd></button>
 <div class="goal" id="goal">Go pluck the giant guitar's thickest string</div>
@@ -339,6 +344,8 @@ addEventListener('keydown', e => {
   }
   if (e.code === 'KeyP' && !e.repeat) { setAuto(!auto.on); return; }
   if (e.code === 'KeyR' && !e.repeat) { repeatSay(); return; }
+  if (e.code === 'BracketLeft') { setSpeed(-1); return; }
+  if (e.code === 'BracketRight') { setSpeed(1); return; }
   if (auto.on && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE'].includes(e.code)) setAuto(false);
   if (e.code === 'KeyM' && !e.repeat) { const m = (!ui.bubble.hidden && ui.bubble.querySelector('[data-more]')) || (!ui.card.hidden && ui.card.querySelector('[data-more]')); if (m) { m.click(); return; } }
   if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -787,7 +794,12 @@ function storyTick() {
 }
 
 // ---------- auto-play: the character plays itself; any move key takes over ----------
-const auto = { on: false, target: null, vE: false, running: false, blocked: 0 };
+const auto = { on: false, target: null, vE: false, running: false, blocked: 0, speed: 1 };
+const spdEl = document.getElementById('spd');
+function showSpeed() { spdEl.value = auto.speed; document.getElementById('spdval').textContent = auto.speed + '×'; }
+function setSpeed(dir) { auto.speed = Math.max(.5, Math.min(3, auto.speed + dir * .25)); showSpeed(); }
+spdEl.oninput = () => { auto.speed = +spdEl.value; showSpeed(); };
+spdEl.onchange = () => { spdEl.blur(); canvas.focus(); };
 const autoEl = document.getElementById('autopill');
 repeatEl.onclick = () => { repeatSay(); repeatEl.blur(); canvas.focus(); };
 autoEl.onclick = () => { setAuto(!auto.on); autoEl.blur(); canvas.focus(); };
@@ -798,54 +810,55 @@ function setAuto(on) {
   if (on) director();
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const asleep = ms => sleep(ms / auto.speed);   // auto-play pauses scale with the chosen speed
 const readTime = el => Math.max(2200, Math.min(7000, el.textContent.length * 55));
 async function walkTo(x, z, near = .45) {
   auto.target = { x, z, near };
   const t0 = performance.now();
   while (auto.on && auto.target && performance.now() - t0 < 30000) {
     if (Math.hypot(me.x - x, me.z - z) < near) break;
-    await sleep(60);
+    await asleep(60);
   }
   auto.target = null;
-  await sleep(500);
+  await asleep(500);
 }
 async function climbTo(x, z) {
   if (me.y < .9) await walkTo(x, x > 7 ? 3.4 : Math.max(z + 6.8, 7.4), .8);
   if (auto.on) await walkTo(x, z, .35);
 }
-async function autoPluck() { auto.vE = true; await sleep(750); auto.vE = false; await sleep(400); }
+async function autoPluck() { auto.vE = true; await asleep(750); auto.vE = false; await asleep(400); }
 async function pressIn(el, pick) {
-  await sleep(readTime(el)); if (!auto.on) return;
+  await asleep(readTime(el)); if (!auto.on) return;
   const bs = [...el.querySelectorAll('button:not([data-more])')]; const b = pick ? pick(bs) : (bs.find(b => b.classList.contains('primary')) || bs[0]);
   if (b && el.contains(b)) b.click();
 }
-async function onStripe(m) { await walkTo(-14, ridgeZ(m), .5); await sleep(300); }
+async function onStripe(m) { await walkTo(-14, ridgeZ(m), .5); await asleep(300); }
 async function autoStep() {
   if (!ui.bubble.hidden) {
     if (ui.bubble.querySelector('button:not([data-more])')) return pressIn(ui.bubble);
-    return sleep(400);
+    return asleep(400);
   }
-  if (phase === 'find') { await climbTo(4, STRING_Z[0]); if (auto.on) await autoPluck(); return sleep(1500); }
+  if (phase === 'find') { await climbTo(4, STRING_Z[0]); if (auto.on) await autoPluck(); return asleep(1500); }
   if (phase === 'landscape') {
-    if (rise < 1) return sleep(300);
+    if (rise < 1) return asleep(300);
     if (cardKey && String(cardKey).startsWith('land') && ui.card.querySelector('button.primary')) return pressIn(ui.card);
-    await onStripe(52); await sleep(900); await onStripe(59); return;
+    await onStripe(52); await asleep(900); await onStripe(59); return;
   }
-  if (phase === 'pieces-go') { await climbTo(4, STRING_Z[0]); if (auto.on) await autoPluck(); return sleep(800); }
-  if (phase === 'pad7' || phase === 'pad12') { const p = PADS[phase === 'pad7' ? 0 : 1]; await climbTo(p.x, STRING_Z[0]); if (auto.on) await autoPluck(); return sleep(1200); }
+  if (phase === 'pieces-go') { await climbTo(4, STRING_Z[0]); if (auto.on) await autoPluck(); return asleep(800); }
+  if (phase === 'pad7' || phase === 'pad12') { const p = PADS[phase === 'pad7' ? 0 : 1]; await climbTo(p.x, STRING_Z[0]); if (auto.on) await autoPluck(); return asleep(1200); }
   if (phase === 'sort') {
-    const k = stripes.findIndex(s => !s.sorted); if (k < 0) return sleep(400);
+    const k = stripes.findIndex(s => !s.sorted); if (k < 0) return asleep(400);
     await onStripe(stripes[k].m); if (!auto.on) return;
-    return pressIn(ui.card, bs => bs[stripes[k].m % 12 === 4 ? 0 : 1]).then(() => sleep(1600));
+    return pressIn(ui.card, bs => bs[stripes[k].m % 12 === 4 ? 0 : 1]).then(() => asleep(1600));
   }
-  if (phase === 'partners') { await onStripe(40); await sleep(2600); if (auto.on) { await onStripe(59); await sleep(2600); } return; }
+  if (phase === 'partners') { await onStripe(40); await asleep(2600); if (auto.on) { await onStripe(59); await asleep(2600); } return; }
   if (phase === 'game1' || phase === 'game2') {
-    const k = stripes.findIndex(s => !s.mark); if (k < 0) return sleep(400);
+    const k = stripes.findIndex(s => !s.mark); if (k < 0) return asleep(400);
     await onStripe(stripes[k].m); if (!auto.on) return;
     const real = partnersOf(stripes[k].m).every(Boolean);
     return pressIn(ui.card, bs => bs[real ? 0 : 1]);
   }
-  return sleep(300);
+  return asleep(300);
 }
 async function director() {
   if (auto.running) return; auto.running = true;
@@ -918,7 +931,7 @@ function frame(now) {
   }
   const moving = wx || wz;
   if (moving) {
-    const speed = (keys.ShiftLeft ? 11 : auto.on ? 5 : 7) * dt;
+    const speed = (keys.ShiftLeft ? 11 : auto.on ? Math.min(14, 5 * auto.speed) : 7) * dt;
     const nx = me.x + wx * speed, nz = me.z + wz * speed, ox = me.x, oz = me.z;
     const step = .6;
     // only the guitar blocks you; the sound landscape is always walkable (you just ride up the stripes)
@@ -1017,7 +1030,7 @@ requestAnimationFrame(frame);
 function start(autoplay) {
   if (started) return;
   actx(); started = true; document.getElementById('intro').hidden = true; canvas.focus();
-  autoEl.hidden = false; setAuto(!!autoplay);
+  document.getElementById('autobar').hidden = false; setAuto(!!autoplay);
   setTimeout(() => say('Hi! I write down every note I hear. Go pluck the guitar\'s <b>thickest</b> string!', [{ label: 'On it', primary: true, go: hush }]), 400);
 }
 document.getElementById('startBtn').onclick = () => start(false);
