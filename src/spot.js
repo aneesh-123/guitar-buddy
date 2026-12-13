@@ -1,0 +1,188 @@
+// Spot tutor: teaches one small passage (first: Gerudo Valley bars 26–27) and judges each try
+// in a way that only blames you when it is sure.
+//
+// Hearing: two listeners run on the same mic.
+//   - the general note detector names every pluck it hears (rejects voices)
+//   - the tab follower checks "is this the note the tab expects?" (catches soft notes)
+// After a try (you reach the last note, or pause), everything heard is lined up against the
+// passage. Each note gets one verdict:
+//   right    heard, right pitch
+//   wrong    a clearly different pitch was heard in its place (says what)
+//   unheard  nothing was heard for it: maybe skipped, maybe the mic missed it. Never blamed
+//            on its own; only counts if a lot of notes go unheard.
+// Pure logic (no DOM), so it can be tested on synthetic audio (tools/spot-bench.js).
+import { TabFollower } from './follow.js';
+import { midiToName } from './notes.js';
+
+export const SPOT_DEFAULTS = {
+  pauseSec: 3.2,       // no new note for this long = the try is over (bars 26–27 have a 2-beat rest: 2.4 s at 50 bpm)
+  sameNoteSec: 0.07,   // follower hit and detector note this close, same pitch = one pluck
+  maxUnheard: 0.25,    // more than this share of notes unheard = "didn't hear enough", ask again
+  minHeard: 2,         // fewer heard notes than this is noodling, not a try
+  endPauseSec: 1.0,    // ...but if the last note of the bit was heard, this short a pause ends it
+};
+
+/** The notes of bars from..to (inclusive) of a built song, with their beats (if the song has rhythm). */
+export function passageFromSong(song, from, to = from) {
+  const idx = song.bars.map((b, i) => (b >= from && b <= to ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) return null;
+  const notes = idx.map((i, k) => ({ ...song.notes[i], index: k, songIndex: i, bar: song.bars[i] }));
+  const beats = song.beatAt ? idx.map((i) => song.beatAt[i] - song.beatAt[idx[0]]) : null;
+  return { from, to, notes, beats, bpm: song.bpm || null };
+}
+
+/** "e5" / "B7" for a note. */
+export function fretName(n) { return `${'eBGDAE'[n.string - 1]}${n.fret}`; }
+
+/**
+ * Line up what was heard [{midi, time}] against the expected notes.
+ * Edit-distance alignment: a matched note costs 0, a different pitch in its place 1, a note
+ * with nothing heard 1.1, an extra note 1. (Unheard costs a bit more than wrong, so A G# A A A
+ * for A G# A G# A reads as "A instead of G#", not "G# unheard + an extra A".)
+ * @returns {{verdicts:Array<{index, verdict:'right'|'wrong'|'unheard', heard?:number, time?:number}>, extras:Array}}
+ */
+export function alignTry(expected, heard) {
+  const n = expected.length, m = heard.length;
+  const C = { wrong: 1, unheard: 1.1, extra: 1 };
+  const D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+  const B = Array.from({ length: n + 1 }, () => new Array(m + 1));
+  for (let i = 1; i <= n; i++) { D[i][0] = i * C.unheard; B[i][0] = 'u'; }
+  // extra notes before the first match are free (you warm up / noodle before starting)
+  for (let j = 1; j <= m; j++) { D[0][j] = 0; B[0][j] = 'x'; }
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      const same = expected[i - 1].midi === heard[j - 1].midi;
+      const opts = [
+        [D[i - 1][j - 1] + (same ? 0 : C.wrong), same ? 'm' : 'w'],
+        [D[i - 1][j] + C.unheard, 'u'],
+        // extras after the last note are free too (you kept playing into the next bit)
+        [D[i][j - 1] + (i === n ? 0 : C.extra), 'x'],
+      ];
+      let best = opts[0];
+      for (const o of opts) if (o[0] < best[0] - 1e-9) best = o;
+      D[i][j] = best[0]; B[i][j] = best[1];
+    }
+  }
+  const verdicts = new Array(n), extras = [];
+  let i = n, j = m;
+  while (i > 0 || j > 0) {
+    const b = i === 0 ? 'x' : j === 0 ? 'u' : B[i][j];
+    if (b === 'm' || b === 'w') {
+      verdicts[i - 1] = { index: i - 1, verdict: b === 'm' ? 'right' : 'wrong', heard: heard[j - 1].midi, time: heard[j - 1].time };
+      i--; j--;
+    } else if (b === 'u') { verdicts[i - 1] = { index: i - 1, verdict: 'unheard' }; i--; }
+    else { extras.unshift({ ...heard[j - 1], before: i < n && i > 0 ? i : null }); j--; }
+  }
+  return { verdicts, extras };
+}
+
+/**
+ * How a try went, from its verdicts.
+ * good     every note right, apart from at most one unheard in 8 (mic leeway)
+ * unsure   too many notes unheard to judge: ask again, blame nothing
+ * wrong    indexes of notes that were wrong (sure)
+ * stray    extra notes in the middle of the bit that aren't a neighbour's pitch (a stray string),
+ *          as {before: index of the note after it, midi}. A repeat of a neighbour's pitch is
+ *          not counted: the mic can hear one pluck twice.
+ */
+export function judgeTry(verdicts, o = SPOT_DEFAULTS, extras = [], expected = null) {
+  const n = verdicts.length;
+  const wrong = verdicts.filter((v) => v.verdict === 'wrong').map((v) => v.index);
+  const stray = expected ? extras.filter((x) => x.before != null
+    && x.midi !== expected[x.before].midi && x.midi !== expected[x.before - 1].midi).map((x) => ({ before: x.before, midi: x.midi })) : [];
+  const unheard = verdicts.filter((v) => v.verdict === 'unheard').map((v) => v.index);
+  const right = n - wrong.length - unheard.length;
+  const unsure = !wrong.length && !stray.length && unheard.length > Math.max(1, Math.floor(o.maxUnheard * n));
+  const good = !wrong.length && !stray.length && unheard.length <= Math.floor(n / 8);
+  return { good, unsure, right, total: n, wrong, unheard, stray };
+}
+
+/**
+ * Listens for tries at a list of notes. Feed it mic samples; it returns a finished try
+ * ({verdicts, extras, heard, ...judgeTry}) when you reach the end or pause.
+ */
+export class SpotListener {
+  constructor({ sampleRate, notes, tuning = null, o = {}, detector = {} }) {
+    this.o = { ...SPOT_DEFAULTS, ...o };
+    this.sr = sampleRate;
+    this.follower = new TabFollower({ sampleRate, expected: notes, tuning, detector: { aboveNoiseDb: 10, ...detector } });
+    this.det = this.follower.det;
+    // the general detector's own notes (it runs inside the follower)
+    this.det.onEvent = (ev) => {
+      if (ev.type === 'noteon') { this.dets.push({ midi: ev.note.midi, time: ev.note.time, note: ev.note }); this.lastAt = Math.max(this.lastAt, ev.note.time); }
+      else if (ev.type === 'notecancel') this.dets = this.dets.filter((d) => d.note !== ev.note);
+    };
+    this.setNotes(notes);
+  }
+
+  /** Listen for a different bit (a step of the lesson). */
+  setNotes(notes) {
+    this.notes = notes;
+    this.follower.setExpected(notes.map((n, k) => ({ ...n, index: k })));
+    this._fresh();
+  }
+
+  _fresh() {
+    this.dets = [];    // detector notes: {midi, time, note}
+    this.hits = [];    // follower hits: {midi, time}
+    this.lastAt = -1;
+    this.follower.restart(0);
+  }
+
+  /** Throw away anything heard so far (e.g. while a demo plays). */
+  reset() { this._fresh(); }
+
+  get time() { return this.det.time; }
+
+  /** Live position: how many notes of the bit you've got through (for the cursor). */
+  get position() { return this.follower.index; }
+
+  /** Heard notes in time order: detector notes, plus follower hits the detector didn't hear. */
+  heard() {
+    const out = this.dets.map((d) => ({ midi: d.midi, time: d.time, from: 'det' }));
+    for (const h of this.hits) {
+      if (!out.some((d) => d.midi === h.midi && Math.abs(d.time - h.time) <= this.o.sameNoteSec)) out.push({ midi: h.midi, time: h.time, from: 'follow' });
+    }
+    return out.sort((a, b) => a.time - b.time);
+  }
+
+  /** @param {Float32Array} samples  @param {boolean} muted  speakers are playing: hear nothing */
+  process(samples, muted = false) {
+    const evs = this.follower.process(muted ? new Float32Array(samples.length) : samples);
+    if (muted) return null;
+    for (const ev of evs) {
+      if (ev.type === 'hit') { this.hits.push({ midi: ev.expected.midi, time: ev.time }); this.lastAt = Math.max(this.lastAt, ev.time); }
+      if (ev.type === 'missed') this.lastAt = Math.max(this.lastAt, ev.time);
+    }
+    return this._maybeDone();
+  }
+
+  _maybeDone() {
+    const now = this.det.time;
+    const heard = this.heard();
+    if (heard.length < 1) return null;
+    const reachedEnd = this.follower.done;
+    const quiet = this.lastAt >= 0 ? now - this.lastAt : 0;
+    let paused = quiet >= this.o.pauseSec;
+    // the last note was heard and you stopped: the try is over (no need to wait the long pause)
+    if (!paused && quiet >= this.o.endPauseSec && (this.follower.index >= this.notes.length - 2 || heard.length >= this.notes.length)) {
+      const v = alignTry(this.notes, heard).verdicts;
+      paused = v[v.length - 1].verdict !== 'unheard';
+    }
+    // at the end, wait a moment so the last note's detector event arrives too
+    if (!(paused || (reachedEnd && quiet >= 0.35))) return null;
+    if (heard.length < this.o.minHeard && !reachedEnd) { this._fresh(); return null; }
+    return this.finish();
+  }
+
+  /** End the try now and judge it. */
+  finish() {
+    const heard = this.heard();
+    const { verdicts, extras } = alignTry(this.notes, heard);
+    const j = judgeTry(verdicts, this.o, extras, this.notes);
+    this._fresh();
+    return { verdicts, extras, heard, ...j };
+  }
+}
+
+export { midiToName };
