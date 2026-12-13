@@ -80,14 +80,11 @@ const NOTE = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const nn = m => NOTE[m % 12] + (Math.floor(m / 12) - 1);
 const hz = m => 440 * Math.pow(2, (m - 69) / 12);
 const HARM_AMPS = [1, .55, .42, .3, .24, .14, .1, .07];
-// the five pieces of low E that show up as ridges
-const RIDGES = [
-  { n: 1, m: 40, color: '#2f6fe0', name: 'E', ghost: false },
-  { n: 2, m: 52, color: '#0f9488', name: 'E', ghost: false },
-  { n: 3, m: 59, color: '#e0a100', name: 'B', ghost: true },
-  { n: 4, m: 64, color: '#7c4ddb', name: 'E', ghost: false },
-  { n: 5, m: 68, color: '#d13f78', name: 'G#', ghost: false, faint: true },
-];
+const GAPS = [12, 19, 24, 28];               // how far above a note its pieces land (in frets)
+const PIECE_COL = ['#2f6fe0', '#0f9488', '#e0a100', '#7c4ddb', '#d13f78'];
+const PIECE_NAME = ['whole string', 'halves', 'thirds', 'quarters', 'fifths'];
+const GAME_COL = '#3f8fd8';
+const letter = m => NOTE[m % 12];
 const STRING_MIDI = [40, 45, 50, 55, 59, 64]; // low E .. high E
 
 // guitar layout (lying face up, neck pointing +x)
@@ -97,7 +94,7 @@ const STRING_Z = [1.5, .9, .3, -.3, -.9, -1.5]; // low E nearest the player side
 const LOWER = { x: -1, z: 0, rx: 5.6, rz: 6.2 }, UPPER = { x: 5.6, z: 0, rx: 4.2, rz: 4.9 };
 
 // sound-picture landscape: ridges run along x (time), stacked in z by pitch, in front of the guitar
-const LAND_X0 = -24, RIDGE_Z0 = 14, ROW = 1.6, SIGMA = .8;
+const LAND_X0 = -24, RIDGE_Z0 = 14, ROW = 1.5, SIGMA = .75;
 const ridgeZ = m => RIDGE_Z0 + (m - 40) * ROW;
 
 // ================= renderer / scene =================
@@ -119,7 +116,7 @@ scene.add(sun);
 // ================= ground =================
 // main ground: flat grass that only ripples. The sound-picture landscape is a finer patch on top of it.
 const G_SIZE = 220;
-const PATCH = { x0: -27, x1: 78, z0: 9, z1: 63, step: .35 };
+const PATCH = { x0: -27, x1: 78, z0: 9, z1: 90, step: .42 };
 const inPatch = (x, z) => x > PATCH.x0 + .5 && x < PATCH.x1 - .5 && z > PATCH.z0 + .5 && z < PATCH.z1 - .5;
 function makeSurface(w, d, sx, sz, cx, cz) {
   const g = new THREE.PlaneGeometry(w, d, sx, sz); g.rotateX(-Math.PI / 2); g.translate(cx, 0, cz);
@@ -130,7 +127,23 @@ const ground = makeSurface(G_SIZE, G_SIZE, 176, 176, 0, 0);
 const land = makeSurface(PATCH.x1 - PATCH.x0, PATCH.z1 - PATCH.z0, Math.round((PATCH.x1 - PATCH.x0) / PATCH.step), Math.round((PATCH.z1 - PATCH.z0) / PATCH.step), (PATCH.x0 + PATCH.x1) / 2, (PATCH.z0 + PATCH.z1) / 2);
 land.position.y = .01;
 const GRASS = new THREE.Color('#9cc77f'), GRASS2 = new THREE.Color('#8fbc72');
-const ridgeCols = RIDGES.map(r => new THREE.Color(r.color));
+const MARK_REAL = new THREE.Color('#1fae5b'), MARK_GHOST = new THREE.Color('#b9bcc6');
+// the stripes currently in the landscape: { m, n, amp, color, ghostFx, w (shown 0..1), wt (target) }
+let stripes = [];
+let soundMode = 'story';
+function setSound(roots, mode = 'story') {
+  soundMode = mode;
+  const byM = {};
+  roots.forEach(root => [0, ...GAPS].forEach((g, i) => {
+    const m = root + g, amp = HARM_AMPS[i];
+    if (!byM[m] || byM[m].amp < amp) byM[m] = { m, n: i + 1, amp, root };
+  }));
+  stripes = Object.values(byM).sort((a, b) => a.m - b.m).map(st => ({
+    ...st, color: new THREE.Color(mode === 'story' ? PIECE_COL[st.n - 1] : GAME_COL), hex: mode === 'story' ? PIECE_COL[st.n - 1] : GAME_COL,
+    ghostFx: mode === 'story' && st.m === 59, w: 1, wt: 1, mark: null,
+  }));
+  rebuildLabels();
+}
 
 let rise = 0;            // 0 flat .. 1 ridges fully up
 let rippleT = -1;        // seconds since pluck ripple started (-1 = none)
@@ -138,6 +151,7 @@ let pulse = 0;           // brightness pulse on replays
 let time = 0;
 
 function ridgeProfile(r, x) {
+  if (!r.n) r.n = 1;
   const u = x - LAND_X0; if (u < 0) return 0;
   const attack = Math.min(1, u / 3);
   const decay = Math.exp(-u / (46 / Math.sqrt(r.n)));
@@ -145,8 +159,8 @@ function ridgeProfile(r, x) {
   return attack * decay * end;
 }
 function ridgeAmp(r) {
-  let a = HARM_AMPS[r.n - 1] * 4.2;
-  if (r.ghost) a *= .82 + .18 * Math.sin(time * 9) * Math.sin(time * 3.3);
+  let a = Math.max(.32, r.amp) * 4.2 * r.w;
+  if (r.ghostFx) a *= .82 + .18 * Math.sin(time * 9) * Math.sin(time * 3.3);
   return a;
 }
 function rippleHeight(x, z) {
@@ -156,7 +170,7 @@ function rippleHeight(x, z) {
 }
 function ridgeHeight(x, z) {
   let h = 0;
-  if (rise > 0) for (const r of RIDGES) {
+  if (rise > 0) for (const r of stripes) {
     const dz = z - ridgeZ(r.m); if (Math.abs(dz) > 3.5) continue;
     h += rise * ridgeAmp(r) * ridgeProfile(r, x) * Math.exp(-(dz * dz) / (2 * SIGMA * SIGMA));
   }
@@ -173,9 +187,10 @@ function paint(mesh, heightFn, tint) {
     tmpC.copy(((Math.floor(x / 4) + Math.floor(z / 4)) & 1) ? GRASS : GRASS2);
     if (tint && h > .02 && rise > 0) {
       let best = 0, bd = 99;
-      RIDGES.forEach((r, k) => { const d = Math.abs(z - ridgeZ(r.m)); if (d < bd) { bd = d; best = k; } });
-      tmpC.lerp(ridgeCols[best], Math.min(1, h / 1.0 + pulse * .3));
-      if (RIDGES[best].ghost) tmpC.offsetHSL(0, 0, .1 * Math.sin(time * 11));
+      stripes.forEach((r, k) => { const d = Math.abs(z - ridgeZ(r.m)); if (d < bd) { bd = d; best = k; } });
+      const sb = stripes[best];
+      tmpC.lerp(sb.mark === 'real' ? MARK_REAL : sb.mark === 'ghost' ? MARK_GHOST : sb.color, Math.min(1, h / 1.0 + pulse * .3 + (sb.glow || 0) * .5));
+      if (sb.ghostFx) tmpC.offsetHSL(0, 0, .1 * Math.sin(time * 11));
     }
     col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
   }
@@ -185,7 +200,7 @@ function paint(mesh, heightFn, tint) {
 const groundH = (x, z) => inPatch(x, z) ? -.05 : rippleHeight(x, z);
 const landH = (x, z) => ridgeHeight(x, z) + rippleHeight(x, z);
 function updateGround(full = true) { if (full) paint(ground, groundH, false); paint(land, landH, true); }
-updateGround();
+// (first paint happens after the labels exist)
 
 // ================= giant guitar =================
 const guitar = new THREE.Group(); scene.add(guitar);
@@ -307,10 +322,12 @@ addEventListener('keydown', e => {
     // keyboard answers: 1/2/3 pick a bot option, Enter presses the main button on screen
     const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
     const bubbleBtns = ui.bubble.hidden ? [] : [...ui.bubble.querySelectorAll('button')];
+    const cardBtns = ui.card.hidden ? [] : [...ui.card.querySelectorAll('button')];
     if (n !== undefined && bubbleBtns[n]) { bubbleBtns[n].click(); return; }
+    if (n !== undefined && !bubbleBtns.length && cardBtns[n]) { cardBtns[n].click(); return; }
     if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       const b = bubbleBtns.find(x => x.classList.contains('primary')) || (bubbleBtns.length === 1 && bubbleBtns[0])
-        || (!ui.card.hidden && ui.card.querySelector('button'));
+        || (!bubbleBtns.length && (ui.card.querySelector('button.primary') || (cardBtns.length === 1 && cardBtns[0])));
       if (b) { e.preventDefault(); b.click(); return; }
     }
   }
@@ -319,7 +336,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 let camYaw = 0, camPitch = .38, camDist = 9;
-let dragging = false, lx = 0, ly = 0, camSwing = null;
+let dragging = false, lx = 0, ly = 0, camSwing = null, camFocus = null;
 canvas.addEventListener('pointerdown', e => { dragging = true; camSwing = null; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
 canvas.addEventListener('pointerup', () => dragging = false);
 canvas.addEventListener('pointermove', e => {
@@ -336,10 +353,12 @@ function actx() {
   if (ac.state === 'suspended') ac.resume();
   return ac;
 }
-function pluckSound(midi, strength = 1) {
+function pluckSound(midi, strength = 1, only = null) {
   const a = actx(), t = a.currentTime, f0 = hz(midi);
   HARM_AMPS.forEach((amp, i) => {
     const n = i + 1; if (f0 * n > 9000) return;
+    if (only && n % only) return;           // a touched string keeps only some of its pieces
+    if (only) amp = n === only ? .9 : amp * .6;
     const o = a.createOscillator(), g = a.createGain();
     o.frequency.value = f0 * n;
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp * strength, t + .006);
@@ -362,23 +381,144 @@ const robotTalk = () => [660, 880, 740, 990].forEach((f, i) => blip(f, .07, i * 
 
 // ================= story =================
 const ui = { goal: document.getElementById('goal'), prompt: document.getElementById('prompt'), bubble: document.getElementById('bubble'), card: document.getElementById('card') };
-let phase = 'find';  // find -> asked -> landscape
+let phase = 'find';
 let bubbleAnchor = null;
+const btns = opts => opts.length ? `<div class="opts">${opts.map((o, i) => `<button data-i="${i}" class="${o.primary ? 'primary' : ''}">${opts.length > 1 ? `<kbd>${i + 1}</kbd> ` : ''}${o.label}${opts.length === 1 ? ' <kbd>Enter</kbd>' : ''}</button>`).join('')}</div>` : '';
 function say(html, opts = []) {
-  ui.bubble.innerHTML = `<div class="who">Listener bot</div><div>${html}</div>` + (opts.length ? `<div class="opts">${opts.map((o, i) => `<button data-i="${i}" class="${o.primary ? 'primary' : ''}">${opts.length > 1 ? `<kbd>${i + 1}</kbd> ` : ''}${o.label}${opts.length === 1 ? ' <kbd>Enter</kbd>' : ''}</button>`).join('')}</div>` : '');
+  ui.bubble.innerHTML = `<div class="who">Listener bot</div><div>${html}</div>` + btns(opts);
   ui.bubble.hidden = false; ui.bubble.classList.remove('fade'); void ui.bubble.offsetWidth; ui.bubble.classList.add('fade');
   ui.bubble.querySelectorAll('button').forEach(b => b.onclick = () => opts[+b.dataset.i].go());
   bubbleAnchor = robot; robotTalk();
 }
 function hush() { ui.bubble.hidden = true; bubbleAnchor = null; }
+let cardKey = null;
+function card(key, title, html, opts = [], color = '#1b1f2a') {
+  if (key === cardKey) return; cardKey = key;
+  if (key == null) { ui.card.hidden = true; return; }
+  ui.card.style.setProperty('--c', color);
+  ui.card.innerHTML = `<h3>${title}</h3><p>${html}</p>` + btns(opts);
+  ui.card.querySelectorAll('button').forEach(b => b.onclick = () => opts[+b.dataset.i].go());
+  ui.card.hidden = false; ui.card.classList.remove('fade'); void ui.card.offsetWidth; ui.card.classList.add('fade');
+}
+const refreshCard = () => { cardKey = '__'; };
+function goal(t) { ui.goal.textContent = t; ui.goal.style.opacity = t ? 1 : 0; }
 const answers = [];
+const later = (ms, f) => setTimeout(f, ms);
+
+// ---------- stripe labels ----------
+let labels = [];
+function labelTex(text, color) {
+  const c = document.createElement('canvas'); c.width = 160; c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = color; x.beginPath(); x.roundRect(8, 8, 144, 112, 56); x.fill();
+  x.fillStyle = '#fff'; x.font = `800 ${text.length > 2 ? 52 : 64}px "Bricolage Grotesque", system-ui`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 80, 68);
+  return new THREE.CanvasTexture(c);
+}
+function labelText(st) { return letter(st.m) + (st.ghostFx ? '?' : '') + (st.mark === 'real' ? ' ✓' : st.mark === 'ghost' ? ' ✗' : ''); }
+function labelColor(st) { return st.mark === 'real' ? '#1fae5b' : st.mark === 'ghost' ? '#8b90a0' : st.hex; }
+function relabel(k) { const sp = labels[k], st = stripes[k]; sp.material.map.dispose(); sp.material.map = labelTex(labelText(st), labelColor(st)); sp.material.needsUpdate = true; }
+function rebuildLabels() {
+  labels.forEach(sp => { scene.remove(sp); sp.material.map.dispose(); sp.material.dispose(); });
+  labels = stripes.map(st => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(labelText(st), labelColor(st)), transparent: true, depthWrite: false }));
+    sp.scale.set(2.2, 1.76, 1); sp.position.set(LAND_X0 + 3.5, 0, ridgeZ(st.m)); sp.visible = false; scene.add(sp); return sp;
+  });
+}
+
+// ---------- glowing pads on the fretboard ----------
+const fretX = k => NUT_X - (NUT_X - BRIDGE_X) * (1 - Math.pow(2, -k / 12));
+const PADS = [{ fret: 7, only: 3 }, { fret: 12, only: 2 }].map(p => {
+  const x = fretX(p.fret);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(.75, .75, .06, 32), new THREE.MeshBasicMaterial({ color: '#ffe14d', transparent: true, opacity: .8 }));
+  disc.position.set(x, NECK_TOP + .29, STRING_Z[0]); disc.visible = false; scene.add(disc);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(String(p.fret), '#e0a100'), transparent: true, depthWrite: false }));
+  sp.scale.set(1.4, 1.1, 1); sp.position.set(x, NECK_TOP + 2.9, STRING_Z[0] + 1.2); sp.visible = false; scene.add(sp);
+  return { ...p, x, disc, sp };
+});
+let padsOn = false, lastPad = null;
+function showPads(on) { padsOn = on; PADS.forEach(p => { p.disc.visible = p.sp.visible = on; }); }
+function padUnderPlayer() {
+  if (!padsOn || me.y < .9) return null;
+  return PADS.find(p => Math.abs(me.x - p.x) < 1.0 && Math.abs(me.z - STRING_Z[0]) < 1.0) || null;
+}
+
+// ---------- the string's pieces, floating above it in slow motion ----------
+const pieceMeshes = PIECE_COL.map((c, k) => {
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .9 }));
+  mesh.visible = false; scene.add(mesh);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(k === 0 ? 'whole' : k === 1 ? '½' : k === 2 ? '⅓' : k === 3 ? '¼' : '⅕', c), transparent: true, depthWrite: false }));
+  sp.scale.set(1.6, 1.28, 1); sp.visible = false; scene.add(sp);
+  return { mesh, sp, n: k + 1 };
+});
+const PIECE_Z = STRING_Z[0] + 3.2, PIECE_Y0 = STRING_Y + 1.6, PIECE_DY = 1.35;
+let pieceDemo = null; // { t0, hl }
+function drawPieces(t, hl) {
+  pieceMeshes.forEach(p => {
+    const y0 = PIECE_Y0 + (p.n - 1) * PIECE_DY, big = hl === p.n - 1 ? 1 : .55;
+    const pts = [];
+    for (let i = 0; i <= 50; i++) { const u = i / 50; pts.push(new THREE.Vector3(BRIDGE_X + u * (NUT_X - BRIDGE_X), y0 + .55 * big * Math.sin(p.n * Math.PI * u) * Math.cos(2 * Math.PI * .7 * p.n * t), PIECE_Z)); }
+    p.mesh.geometry.dispose(); p.mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 50, hl === p.n - 1 ? .16 : .09, 6, false);
+    p.mesh.material.opacity = hl < 0 || hl === p.n - 1 ? 1 : .35;
+    p.sp.position.set(BRIDGE_X - 2.2, y0, PIECE_Z); p.sp.material.opacity = p.mesh.material.opacity;
+    p.mesh.visible = p.sp.visible = true;
+  });
+}
+function hidePieces() { pieceMeshes.forEach(p => { p.mesh.visible = p.sp.visible = false; }); }
+
+// ---------- partner beacons ----------
+const beacons = GAPS.map(() => {
+  const g = new THREE.Group();
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(.45, .45, 6, 16), new THREE.MeshBasicMaterial({ color: '#1fae5b', transparent: true, opacity: .85 }));
+  col.position.y = 3; g.add(col);
+  const top = new THREE.Mesh(new THREE.SphereGeometry(.8, 16, 16), new THREE.MeshBasicMaterial({ color: '#1fae5b', transparent: true, opacity: .9 }));
+  top.position.y = 6.5; g.add(top);
+  g.visible = false; scene.add(g); return { g, col, top };
+});
+const isLit = m => stripes.some(s => s.m === m && s.w > .5);
+const partnersOf = m => GAPS.map(g => isLit(m + g));
+function showBeacons(st) {
+  beacons.forEach((b, i) => {
+    if (!st) { b.g.visible = false; return; }
+    const lit = isLit(st.m + GAPS[i]);
+    b.g.visible = true; b.g.position.set(LAND_X0 + 7, 0, ridgeZ(st.m + GAPS[i]));
+    b.g.position.y = ridgeHeight(LAND_X0 + 7, ridgeZ(st.m + GAPS[i]));
+    [b.col, b.top].forEach(o => { o.material.color.set(lit ? '#1fae5b' : '#c2c6d0'); o.material.opacity = lit ? .9 : .35; });
+    b.top.scale.setScalar(lit ? 1 + .15 * Math.sin(time * 5) : .8);
+  });
+}
+
+// ---------- phases ----------
+function goPhase(p) {
+  phase = p; refreshCard(); card(null);
+  if (p === 'pieces-go') {
+    goal('Go back to the guitar and pluck the thick string again. Watch the string.');
+    say('Good question. Let\'s find out. Go back to the guitar and pluck the thick string again, and keep your eyes on the string.', [{ label: 'OK', primary: true, go: hush }]);
+  }
+  if (p === 'pad7') {
+    showPads(true); goal('Stand on the glowing pad at fret 7, then pluck the thick string');
+    say('Want proof? I put a glowing pad on the string at <b>fret 7</b>. Stand on it and pluck. Standing there is like resting a finger lightly on the string.', [{ label: 'OK', primary: true, go: hush }]);
+  }
+  if (p === 'sort') {
+    showPads(false); stripes.forEach(s => s.wt = 1);
+    goal('Walk along the stripes. Which ones would fool the bot?');
+    say('Quick check. Walk along the stripes. For each one, tell me: would it fool me into writing down a <b>different</b> note than the one you played?', [{ label: 'OK', primary: true, go: hush }]);
+    camSwing = { yaw: Math.PI * .92, pitch: .6, dist: 20 };
+  }
+  if (p === 'partners') {
+    goal('Stand on the big E stripe, then on the B stripe. Watch the beacons.');
+    visitedPartners.clear();
+    say('So how could I tell the B is fake? Here\'s a trick. Stand on a stripe and beacons pop up where that note\'s <b>own</b> pieces should be. Try the big E stripe, then the B.', [{ label: 'OK', primary: true, go: hush }]);
+  }
+  if (p === 'game1' || p === 'game2') startRound(p === 'game1' ? 0 : 1);
+  if (p === 'finale') finale();
+}
+
 function onFirstLowE() {
-  phase = 'asked'; ui.goal.style.opacity = 0;
-  setTimeout(() => say('Whoa. I heard <b>two</b> notes: an <b>E</b>… and a <b>B</b>!<br>You only plucked one string. How many did <i>you</i> hear?', [
+  phase = 'asked'; goal('');
+  later(900, () => say('Whoa. I heard <b>two</b> notes: an <b>E</b>… and a <b>B</b>!<br>You only plucked one string. How many did <i>you</i> hear?', [
     { label: 'Just one', go: () => afterAnswer('one') },
     { label: 'Two', go: () => afterAnswer('two') },
     { label: 'Not sure', go: () => afterAnswer('unsure') },
-  ]), 900);
+  ]));
 }
 function afterAnswer(a) {
   answers.push({ q: 'how-many', a, t: Date.now() });
@@ -386,50 +526,207 @@ function afterAnswer(a) {
     : a === 'two' ? 'See! Wait… you really heard two? Most people hear one.'
     : 'Same, honestly. Let me show you what I heard.';
   say(`${lead}<br>Look at the ground. This is how I see sound.`, []);
-  setTimeout(raiseLandscape, 1200);
+  later(1200, raiseLandscape);
 }
 function raiseLandscape() {
   phase = 'landscape'; rippleT = 0; camSwing = { yaw: Math.PI * .92, pitch: .6, dist: 20 };
   const t0 = performance.now();
   (function grow() { rise = Math.min(1, (performance.now() - t0) / 2600); if (rise < 1) requestAnimationFrame(grow); })();
-  setTimeout(() => {
+  later(2600, () => {
     say('Every pluck draws stripes like these. Each stripe is a note I hear. Walk out and look at them. One of them is a note you never played.', [{ label: 'OK', primary: true, go: hush }]);
-    ui.goal.textContent = 'Walk onto the stripes. Find the one that doesn\'t belong'; ui.goal.style.opacity = 1;
-  }, 2600);
+    goal('Walk onto the stripes. Find the one that doesn\'t belong');
+  });
 }
-const CARDS = [
-  { t: 'The note you played', p: 'This big stripe is your low E. Loudest, and it rings the longest.' },
-  { t: 'Another E', p: 'Same note name, just higher. It came out of the same string. The bot doesn\'t mind this one: it\'s still an E.' },
-  { t: 'The B you never played', p: 'Here\'s the B the bot heard. Nobody played a B. So why is it here, and why does it flicker?', more: true },
-  { t: 'Another E', p: 'Higher still, and still an E.' },
-  { t: 'A faint one', p: 'Also not an E… but it\'s so quiet the bot usually ignores it.' },
-];
-let shownCard = -1;
-const seen = new Set();
-function showCard(k) {
-  if (k === shownCard) return; shownCard = k;
-  if (k >= 0) hush();
-  if (k < 0) { ui.card.hidden = true; return; }
-  seen.add(k);
-  const c = CARDS[k], r = RIDGES[k];
-  ui.card.style.setProperty('--c', r.color);
-  ui.card.innerHTML = `<h3>${c.t}</h3><p>${c.p}</p>` + (c.more ? `<div class="opts"><button class="primary" id="whyBtn">Why is it here? <kbd>Enter</kbd></button></div>` : '');
-  ui.card.hidden = false; ui.card.classList.remove('fade'); void ui.card.offsetWidth; ui.card.classList.add('fade');
-  const w = document.getElementById('whyBtn');
-  if (w) w.onclick = () => {
-    answers.push({ q: 'found-ghost', seen: [...seen], t: Date.now() });
-    ui.card.innerHTML = `<h3>Coming in the next part</h3><p>Next you'll climb back on the string and find out where the B hides. (This is the first slice of the world.)</p>`;
-  };
+const LAND_CARDS = {
+  1: ['The note you played', 'This big stripe is your low E. Loudest, and it rings the longest.'],
+  2: ['Another E', 'Same note name, just higher. It came out of the same string. The bot doesn\'t mind this one: it\'s still an E.'],
+  3: ['The B you never played', 'Here\'s the B the bot heard. Nobody played a B. So why is it here, and why does it flicker?'],
+  4: ['Another E', 'Higher still, and still an E.'],
+  5: ['A faint one', 'Also not an E… but it\'s so quiet the bot usually ignores it.'],
+};
+
+function onLowEPluck(st) {
+  if (phase === 'find') return onFirstLowE();
+  if (rise > 0) { rippleT = 0; pulse = 1; }
+  if (lastPad) {                       // touched string: only some pieces survive
+    stripes.forEach(s => s.wt = s.n % lastPad.only === 0 ? 1 : .05);
+    camSwing = { yaw: Math.PI * .85, pitch: .55, dist: 22 };
+    if (phase === 'pad7' && lastPad.fret === 7) return padResult(7);
+    if (phase === 'pad12' && lastPad.fret === 12) return padResult(12);
+    later(4000, () => { if (padsOn) stripes.forEach(s => s.wt = 1); });
+    return;
+  }
+  if (padsOn) stripes.forEach(s => s.wt = 1);
+  if (phase === 'pieces-go') startPieces();
+  else if (phase === 'pad7' || phase === 'pad12') later(400, () => say(`Close! Stand right <b>on</b> the glowing pad at fret ${phase === 'pad7' ? 7 : 12} first, then pluck.`, [{ label: 'OK', go: hush }]));
 }
 
-// floating labels over ridges (letters only, no jargon)
-const labels = RIDGES.map(r => {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 128; const x = c.getContext('2d');
-  x.fillStyle = r.color; x.beginPath(); x.arc(64, 64, 56, 0, Math.PI * 2); x.fill();
-  x.fillStyle = '#fff'; x.font = '800 64px "Bricolage Grotesque", system-ui'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(r.ghost ? r.name + '?' : r.name, 64, 68);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
-  sp.scale.set(1.8, 1.8, 1); sp.position.set(LAND_X0 + 4, 0, ridgeZ(r.m)); sp.visible = false; scene.add(sp); return sp;
-});
+function startPieces() {
+  phase = 'pieces-show'; hush(); goal('');
+  pieceDemo = { t0: time, hl: -1 };
+  camFocus = new THREE.Vector3(13, 5.5, 3); camSwing = { yaw: .12, pitch: .22, dist: 30 };
+}
+const PIECE_LINES = [
+  'The <b>whole string</b> swings. That makes the note you played: the big E stripe.',
+  'At the same time it wiggles in <b>halves</b>. Each half sings a higher E.',
+  'And in <b>thirds</b>. A third of the string sings… a <b>B</b>. There\'s your mystery stripe.',
+  'And in <b>quarters</b>: another, even higher E.',
+  'And in <b>fifths</b>: that faint G# stripe.',
+];
+function piecesTick() {
+  if (!pieceDemo) return;
+  const t = time - pieceDemo.t0, step = 3.4, k = Math.floor((t - 1.5) / step);
+  const hl = t < 1.5 ? -1 : Math.min(4, k);
+  drawPieces(t, k > 4 ? -1 : hl);
+  if (hl !== pieceDemo.hl) {
+    pieceDemo.hl = hl;
+    stripes.forEach(s => { if (s.n === hl + 1) s.glow = 3; });
+    if (hl >= 0) card('piece' + hl, 'One string, five pieces', PIECE_LINES[hl], [], PIECE_COL[hl]);
+    else card('piece-intro', 'Slow motion', 'Your string doesn\'t just swing back and forth. Watch it come apart into pieces…');
+    if (hl >= 0) { const s = stripes.find(s => s.n === hl + 1); if (s) pluckPiece(s); }
+  }
+  if (k > 4 && !pieceDemo.done) {
+    pieceDemo.done = true;
+    later(800, () => say('That\'s it! One string makes <b>five notes at once</b>. Your ear blends them into one sound. I hear every one, and the <b>thirds</b> piece is a B. So I write down a B you never played.', [
+      { label: 'Prove it', primary: true, go: () => { pieceDemo = null; camFocus = null; hidePieces(); goPhase('pad7'); camSwing = { yaw: .5, pitch: .45, dist: 12 }; } },
+      { label: 'Watch again', go: () => { pieceDemo = { t0: time, hl: -1 }; hush(); } },
+    ]));
+  }
+}
+function pluckPiece(s) {
+  const a = actx(), t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+  o.frequency.value = hz(s.m); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.35, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + 2.2);
+  o.connect(g).connect(master); o.start(t); o.stop(t + 2.3);
+}
+function padResult(fret) {
+  answers.push({ q: 'pad', fret, t: Date.now() });
+  if (fret === 7) {
+    later(700, () => say('Only the <b>B</b> stripe is left! Resting a finger at fret 7 stops the big swing. Only the thirds piece keeps going, and it sings a B. That B was hiding inside your E all along.', [
+      { label: 'Try the fret 12 pad', go: () => { phase = 'pad12'; goal('Stand on the pad at fret 12, then pluck'); hush(); } },
+      { label: 'Next', primary: true, go: () => goPhase('sort') },
+    ]));
+  } else {
+    later(700, () => say('Now only the <b>E</b> stripes above it are left. At fret 12 the string can only wiggle in halves (and quarters), and those sing higher E\'s.', [{ label: 'Next', primary: true, go: () => goPhase('sort') }]));
+  }
+}
+
+// sort: would this stripe fool the bot?
+function sortCard(st, k) {
+  const fam = st.m % 12 === 4, faint = st.n === 5;
+  if (st.sorted) {
+    card('sorted' + k, st.sorted === 'right' ? 'Got it' : 'Hmm, not quite', st.sortNote, [], st.hex);
+    return;
+  }
+  card('sort' + k, `The ${letter(st.m)} stripe`, `You played an E. Would this stripe fool the bot into writing down a <b>different</b> note?`, [
+    { label: 'No, it\'s still an E', go: () => sortAnswer(st, k, false) },
+    { label: 'Yes, it\'s a different note', go: () => sortAnswer(st, k, true) },
+  ], st.hex);
+  void fam; void faint;
+}
+function sortAnswer(st, k, fools) {
+  const truth = st.m % 12 !== 4, faint = st.n === 5;
+  const right = fools === truth;
+  answers.push({ q: 'sort', m: st.m, right, t: Date.now() });
+  st.sorted = right ? 'right' : 'wrong';
+  st.sortNote = !truth ? (right ? 'Right. It\'s an E, just higher, so writing "E" is still correct. Harmless.' : 'It\'s labelled E: same note, just higher. So it can\'t fool the bot into a different note.')
+    : faint ? (right ? 'Yes, G# is a different note. It\'s just so quiet that the bot usually ignores it.' : 'G# isn\'t an E, so it could fool the bot. It\'s just very quiet, so it usually doesn\'t.')
+    : (right ? 'Yes! This is the troublemaker. B is a different note, and it\'s loud.' : 'This one is a B, a different note from your E. That\'s exactly the one that fools the bot.');
+  refreshCard(); sortCard(st, k);
+  if (stripes.every(s => s.sorted)) {
+    const wrong = stripes.filter(s => s.sorted === 'wrong').length;
+    later(1500, () => say((wrong ? 'Close enough! ' : 'Perfect. ') + 'The higher E\'s are harmless. The trouble is a piece that lands on a <b>different</b> note, like that B.', [{ label: 'So how do I catch it?', primary: true, go: () => goPhase('partners') }]));
+  }
+}
+
+// partners: visit E and B
+const visitedPartners = new Set();
+function partnersCard(st, k) {
+  const p = partnersOf(st.m), lit = p.filter(Boolean).length;
+  const verdict = lit === 4 ? '<b style="color:#1fae5b">All 4 lit. This note was really played.</b>'
+    : st.m % 12 === 4 && st.m !== 40 ? `Only ${lit} of 4 lit. It's a piece of the low E (harmless, it's still an E).`
+    : `<b style="color:#b8322a">${lit} of 4 lit. Nobody played this. It's just a piece of the low E: a ghost.</b>`;
+  card('partners' + k, `The ${letter(st.m)} stripe's beacons`, `The beacons show where this note's own pieces would be if it were really played. ${verdict}`, [], st.hex);
+  visitedPartners.add(st.m);
+  if (visitedPartners.has(40) && visitedPartners.has(59) && !visitedPartners.has('done')) {
+    visitedPartners.add('done');
+    later(2200, () => say('That\'s the trick! A real note always brings its own pieces with it, at the same spacing. The E has all of its partners. The B stands alone, so it\'s a <b>ghost</b>. Ready to catch some yourself?', [{ label: 'Let\'s go', primary: true, go: () => goPhase('game1') }]));
+  }
+}
+
+// catch-the-ghost rounds
+const ROUNDS = [
+  { roots: [40], intro: 'Round 1. I just heard this. Which stripes did someone <b>really</b> play? Stand on each stripe and tell me.' },
+  { roots: [40, 59], intro: 'Round 2, trickier. Someone played something new. Check every stripe, even the B.' },
+];
+let round = 0, roundMistakes = 0;
+function startRound(r) {
+  round = r; roundMistakes = 0;
+  setSound(ROUNDS[r].roots, 'game'); rippleT = 0; pulse = 1;
+  ROUNDS[r].roots.forEach(m => pluckSound(m, .9));
+  goal(`Round ${r + 1}: mark every stripe as really played or ghost`);
+  const tip = r === 1 && answers.some(a => a.q === 'round' && a.round === 0 && a.mistakes > 0) ? '<br><i>Tip: count the green beacons. All 4 green means really played.</i>' : '';
+  say(ROUNDS[r].intro + tip, [{ label: 'OK', primary: true, go: hush }]);
+  camSwing = { yaw: Math.PI * .92, pitch: .6, dist: 20 };
+}
+function gameCard(st, k) {
+  const lit = partnersOf(st.m).filter(Boolean).length;
+  card('game' + k + (st.mark || ''), `The ${letter(st.m)} stripe`, `Beacons lit: <b>${lit} of 4</b>.` + (st.mark ? ` You said: <b>${st.mark === 'real' ? 'really played' : 'ghost'}</b>.` : ''), [
+    { label: 'Really played', go: () => markStripe(st, k, 'real') },
+    { label: 'Ghost', go: () => markStripe(st, k, 'ghost') },
+  ], st.mark === 'real' ? '#1fae5b' : st.mark === 'ghost' ? '#8b90a0' : GAME_COL);
+}
+function markStripe(st, k, m) {
+  st.mark = m; relabel(k); refreshCard();
+  if (!stripes.every(s => s.mark)) return;
+  const roots = ROUNDS[round].roots, wrong = stripes.filter(s => (s.mark === 'real') !== roots.includes(s.m));
+  answers.push({ q: 'round', round, mistakes: wrong.length, t: Date.now() });
+  if (wrong.length) {
+    roundMistakes++;
+    wrong.forEach(s => { s.mark = null; relabel(stripes.indexOf(s)); });
+    refreshCard();
+    say(`Almost! Look again at: <b>${wrong.map(s => letter(s.m)).join(', ')}</b>. ${roundMistakes > 1 ? 'Stand on it and count the green beacons: 4 green means really played.' : 'Check its beacons.'}`, [{ label: 'OK', primary: true, go: hush }]);
+  } else if (round === 0) {
+    say('Yes! Only the E was really played. Everything else is its pieces, including that B.', [{ label: 'Next round', primary: true, go: () => goPhase('game2') }]);
+  } else {
+    say('You got it! This time the B had <b>all its partners</b>, so someone really played it. Same B stripe, different answer, and you could tell.', [{ label: 'Finish', primary: true, go: () => goPhase('finale') }]);
+  }
+}
+function finale() {
+  goal(''); showBeacons(null);
+  setSound([40], 'story'); stripes.forEach(s => s.ghostFx = false); rebuildLabels();
+  say('You just saved me from a ghost! Thanks.', []);
+  card('end', 'Why computers mishear guitar', `
+    1. One string makes <b>several notes at once</b>. Your ear hears one; a computer hears them all.<br>
+    2. One of those pieces lands on a <b>different note</b> (the B), so a simple listener writes it down.<br>
+    3. A real note always brings <b>its own pieces</b>. A ghost comes alone. That's how you catch it.<br><br>
+    That's what Guitar Buddy does: it listens with just your laptop mic, and checks a note's partners before it believes it.`,
+    [{ label: 'Play again', primary: true, go: () => location.reload() }]);
+}
+
+// called every frame
+function storyTick() {
+  piecesTick();
+  PADS.forEach(p => { p.disc.material.opacity = .55 + .35 * Math.abs(Math.sin(time * 3)); });
+  if (rise < 1) return;
+  let k = -1;
+  if (me.x > LAND_X0 - 2 && me.x < LAND_X0 + 60) stripes.forEach((s, i) => { if (s.w > .5 && Math.abs(me.z - ridgeZ(s.m)) < 1.1) k = i; });
+  const st = stripes[k];
+  const beaconPhase = phase === 'partners' || phase === 'game1' || phase === 'game2';
+  showBeacons(beaconPhase ? st : null);
+  if (phase === 'pieces-show') return;
+  if (k !== storyTick.lastK) { storyTick.lastK = k; if (st && phase !== 'pieces-show') hush(); }
+  if (!st) { if (phase !== 'finale') card(null); return; }
+  if (phase === 'landscape' || phase === 'pieces-go' || phase === 'pad7' || phase === 'pad12') {
+    const [t, p] = LAND_CARDS[st.n] || ['', ''];
+    const opts = st.m === 59 && phase === 'landscape' ? [{ label: 'Why is it here?', primary: true, go: () => { answers.push({ q: 'found-ghost', t: Date.now() }); goPhase('pieces-go'); } }] : [];
+    card('land' + k + phase, t, p, opts, st.hex);
+  } else if (phase === 'sort') sortCard(st, k);
+  else if (phase === 'partners') partnersCard(st, k);
+  else if (phase === 'game1' || phase === 'game2') gameCard(st, k);
+}
+
+setSound([40], 'story');
+updateGround();
 
 // ================= interaction with strings =================
 let near = null, holding = false;
@@ -446,14 +743,18 @@ function releasePull(st) {
   holding = false;
   const strength = Math.min(1, st.pull / .55 + .25);
   st.amp = Math.max(.12, st.pull * .9); st.t0 = time; st.pull = 0;
-  pluckSound(st.m, strength);
+  lastPad = releasePullSound(st, strength);
   robot.userData.heard = 1;
-  if (st.s === 0) {
-    if (phase === 'find') onFirstLowE();
-    else if (phase === 'landscape') { rippleT = 0; pulse = 1; }
-  } else if (phase === 'find') {
-    setTimeout(() => say(`That's the ${nn(st.m).replace(/\d/, '')} string. Nice! But I'm waiting for the <b>thickest</b> one, nearest me.`, [{ label: 'OK', go: hush }]), 500);
+  if (st.s === 0) onLowEPluck(st);
+  else if (phase === 'find') {
+    setTimeout(() => say(`That's a different string. Nice! But I'm waiting for the <b>thickest</b> one.`, [{ label: 'OK', go: hush }]), 500);
   }
+}
+// pluck with the touched-string effect if standing on a glowing pad
+function releasePullSound(st, strength) {
+  const pad = st.s === 0 ? padUnderPlayer() : null;
+  if (pad) pluckSound(st.m, strength, pad.only); else pluckSound(st.m, strength);
+  return pad;
 }
 
 // ================= main loop =================
@@ -528,22 +829,21 @@ function frame(now) {
   if (rippleT >= 0) { rippleT += dt; if (rippleT > 6) rippleT = -1; }
   pulse *= Math.exp(-dt * 1.5);
   if (rippleT >= 0) updateGround(true); else if (rise > 0) updateGround(false);
+  stripes.forEach(st => { st.w += (st.wt - st.w) * Math.min(1, dt * 3); st.glow = Math.max(0, (st.glow || 0) - dt); });
   labels.forEach((sp, k) => {
-    sp.visible = rise > .6;
-    const r = RIDGES[k];
+    const r = stripes[k]; if (!r) { sp.visible = false; return; }
+    sp.visible = rise > .6 && r.w > .3;
     sp.position.y = ridgeAmp(r) * rise + 1.6 + Math.sin(time * 2 + k) * .15;
-    sp.material.opacity = r.ghost ? .55 + .45 * Math.abs(Math.sin(time * 6)) : 1;
+    sp.material.opacity = r.ghostFx ? .55 + .45 * Math.abs(Math.sin(time * 6)) : 1;
   });
-  if (phase === 'landscape' && rise >= 1) {
-    let k = -1;
-    if (me.x > LAND_X0 - 2) RIDGES.forEach((r, i) => { if (Math.abs(me.z - ridgeZ(r.m)) < 1.6) k = i; });
-    showCard(k);
-  }
+  storyTick(dt);
 
   // robot: face the player, bob, blink bulb when it hears
-  const rdx = me.x - robot.position.x, rdz = me.z - robot.position.z;
-  robot.rotation.y += (Math.atan2(rdx, rdz) - robot.rotation.y) * Math.min(1, dt * 3);
-  robot.position.y = Math.abs(Math.sin(time * 2)) * .06 + (robot.userData.heard || 0) * .4 * Math.abs(Math.sin(time * 18));
+  const rdx = me.x - robot.position.x, rdz = me.z - robot.position.z, rd = Math.hypot(rdx, rdz);
+  if (rd > 7) { const sp = Math.min(rd - 6, 9 * dt); robot.position.x += rdx / rd * sp; robot.position.z += rdz / rd * sp; }
+  let ry = Math.atan2(rdx, rdz) - robot.rotation.y; ry = Math.atan2(Math.sin(ry), Math.cos(ry));
+  robot.rotation.y += ry * Math.min(1, dt * 3);
+  robot.position.y = floorAt(robot.position.x, robot.position.z) + Math.abs(Math.sin(time * (rd > 7 ? 9 : 2))) * (rd > 7 ? .25 : .06) + (robot.userData.heard || 0) * .4 * Math.abs(Math.sin(time * 18));
   robot.userData.heard = Math.max(0, (robot.userData.heard || 0) - dt * .8);
   robot.userData.bulb.material.color.set(robot.userData.heard > .05 ? '#ffe14d' : '#ff5c7a');
 
@@ -553,7 +853,7 @@ function frame(now) {
     camYaw += d * k; camPitch += (camSwing.pitch - camPitch) * k; camDist += (camSwing.dist - camDist) * k;
     if (Math.abs(d) < .01 && Math.abs(camSwing.dist - camDist) < .1) camSwing = null;
   }
-  camTarget.lerp(new THREE.Vector3(me.x, me.y + 1.6, me.z), Math.min(1, dt * 8));
+  camTarget.lerp(camFocus || new THREE.Vector3(me.x, me.y + 1.6, me.z), Math.min(1, dt * (camFocus ? 2 : 8)));
   camera.position.set(
     camTarget.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
     camTarget.y + Math.sin(camPitch) * camDist,
@@ -564,7 +864,7 @@ function frame(now) {
 
   // speech bubble follows the robot's head
   if (bubbleAnchor && !ui.bubble.hidden) {
-    const v = new THREE.Vector3(robot.position.x, 3.7, robot.position.z).project(camera);
+    const v = new THREE.Vector3(robot.position.x, floorAt(robot.position.x, robot.position.z) + 3.7, robot.position.z).project(camera);
     const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
     const cx = Math.max(150, Math.min(innerWidth - 150, x)), cy = Math.max(170, Math.min(innerHeight - 20, v.z > 1 ? innerHeight / 2 : y));
     ui.bubble.style.left = Math.round(cx) + 'px'; ui.bubble.style.top = Math.round(cy) + 'px';
@@ -582,7 +882,7 @@ function start() {
 }
 document.getElementById('startBtn').onclick = start;
 // handy for testing
-window.__world = { me, strings, startPull, releasePull, get phase() { return phase; }, raiseLandscape, answers, setCam: (y, p, d) => { camYaw = y; camPitch = p; camDist = d; } };
+window.__world = { me, strings, startPull, releasePull, get phase() { return phase; }, get stripes() { return stripes; }, raiseLandscape, answers, ridgeZ, PADS, goPhase: p => goPhase(p), setCam: (y, p, d) => { camYaw = y; camPitch = p; camDist = d; } };
 </script>
 </body>
 </html>
