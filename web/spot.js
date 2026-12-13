@@ -106,42 +106,20 @@ function sayTry(t) {
   return { cls: 'bad', txt: bits.join('; ').replace(/^./, (c) => c.toUpperCase()) + '.' };
 }
 
-// ---------- what you'll play next (so a recording knows the truth for every try) ----------
-// value: 'clean' | 'any' | 'wrong:<index>:<midi>' | 'skip:<index>'
-function intentOptions() {
-  const o = [['clean', 'Clean (all 12 right)'.replace('12', notes.length)], ['any', 'A mistake somewhere (any)']];
-  const wrong = [], skip = [];
-  notes.forEach((n, i) => {
-    for (const d of [-1, 1]) if (n.fret + d >= 0) wrong.push([`wrong:${i}:${n.midi + d}`, `Note ${i + 1} (${fretName(n)}) as ${'eBGDAE'[n.string - 1]}${n.fret + d}`]);
-    skip.push([`skip:${i}`, `Skip note ${i + 1} (${fretName(n)})`]);
-  });
-  return { o, wrong, skip };
-}
-{
-  const sel = $('intent'); const { o, wrong, skip } = intentOptions();
-  for (const [v, t] of o) sel.add(new Option(t, v));
-  for (const [label, list] of [['Wrong fret', wrong], ['Skip a note', skip]]) {
-    const g = document.createElement('optgroup'); g.label = label;
-    for (const [v, t] of list) g.appendChild(new Option(t, v));
-    sel.appendChild(g);
-  }
-  sel.onchange = countIntent;
-}
-function intentText(v) {
-  const sel = $('intent'); const opt = [...sel.options].find((x) => x.value === v);
-  return opt ? opt.textContent : v;
-}
-function countIntent() {
-  const v = $('intent').value; const k = tries.filter((t) => t.intent === v).length;
-  $('intentCount').textContent = k ? `(${k} done)` : '';
-}
+// ---------- what you'll play next: clean or a mistake (any), so a recording knows the truth ----------
+let mode = 'clean';
+document.querySelectorAll('button.mode').forEach((b) => b.onclick = () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll('button.mode').forEach((x) => x.classList.toggle('on', x === b));
+});
+
 // ---------- tries ----------
 const tries = [];
 function addTry(t) {
   const k = tries.length + 1;
   const entry = { n: k, at: t.heard.length ? +t.heard[0].time.toFixed(3) : null, end: +listener.time.toFixed(3),
     verdicts: t.verdicts.map((v) => v.verdict[0] + (v.verdict === 'wrong' ? ':' + v.heard : '')),
-    heard: t.heard.map((h) => [h.midi, +h.time.toFixed(3), h.from]), good: t.good, unsure: t.unsure, wrong: t.wrong, stray: t.stray, answer: null, intent: $('intent').value };
+    heard: t.heard.map((h) => [h.midi, +h.time.toFixed(3), h.from]), good: t.good, unsure: t.unsure, wrong: t.wrong, stray: t.stray, answer: null, intent: mode };
   entry.match = heardMeant(entry.intent, t);
   tries.push(entry);
   showTry(t);
@@ -152,27 +130,13 @@ function addTry(t) {
   const row = document.createElement('div');
   row.className = 'try';
   const dots = t.verdicts.map((v) => `<span class="${v.verdict[0]}">${v.verdict === 'right' ? '●' : v.verdict === 'wrong' ? '✕' : '○'}</span>`).join('');
-  const meant = entry.intent === 'clean' ? 'meant clean' : 'meant: ' + intentText(entry.intent).replace(/^A mistake.*/, 'a mistake');
+  const meant = entry.intent === 'clean' ? 'you played it clean' : 'you made a mistake';
+  const ok = entry.match ? (entry.intent === 'clean' ? 'it agreed' : 'it caught it') : (entry.intent === 'clean' ? 'it wrongly blamed you' : 'it missed it');
   row.innerHTML = `<span class="t">Try ${k}</span><span class="dots">${dots}</span>
-    <span class="meant ${entry.match ? 'ok' : 'miss'}">${entry.match ? '✓' : '✗'} ${meant}</span><span class="what muted"></span>
-    <span class="muted" style="font-size:12px">Played something else?</span><button data-a="no">Fix label</button>`;
+    <span class="meant ${entry.match ? 'ok' : 'miss'}">${entry.match ? '✓' : '✗'} ${meant}, ${ok}</span><span class="what muted"></span>`;
   row.querySelector('.what').textContent = say.txt;
-  row.addEventListener('click', (e) => {
-    const btn = e.target.closest('button'); if (!btn || row.querySelector('select')) return;
-    // you played something other than what you picked: pick what you really played, so the recording stays true
-    const sel = $('intent').cloneNode(true); sel.removeAttribute('id'); sel.value = entry.intent;
-    sel.style.cssText = 'font:500 13px var(--sans); padding:5px 8px; border-radius:8px';
-    btn.replaceWith(sel);
-    sel.onchange = () => {
-      entry.intentFix = entry.intentFix || entry.intent; entry.intent = sel.value; entry.match = heardMeant(sel.value, t);
-      const m = row.querySelector('.meant');
-      m.className = 'meant ' + (entry.match ? 'ok' : 'miss');
-      m.textContent = `${entry.match ? '✓' : '✗'} ${sel.value === 'clean' ? 'meant clean' : 'meant: ' + intentText(sel.value).replace(/^A mistake.*/, 'a mistake')}`;
-      summary();
-    };
-  });
   $('tries').prepend(row);
-  summary(); countIntent();
+  summary();
 }
 function summary() {
   const ok = tries.filter((t) => t.match).length;
