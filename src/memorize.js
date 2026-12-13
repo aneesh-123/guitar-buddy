@@ -4,16 +4,25 @@
 // with every note hidden (Aneesh, 2026-12-13).
 // Pure logic (no DOM).
 
+// Two styles to compare (Aneesh, 2026-12-13: the first felt abrupt):
+//   gradual  first one good try with every note showing; then hide only notes you've earned
+//            (right in your last 2 tries), one at a time, each with a few words
+//   quick    hide a third at once, then one more per good try (the first version)
+export const MEMO_STYLES = { gradual: 'Gradual', quick: 'Quick' };
+
 export class Memory {
-  /** @param {number} n  notes in the passage */
-  constructor(n) {
+  /** @param {number} n  notes in the passage  @param {'gradual'|'quick'} style */
+  constructor(n, style = 'gradual') {
     this.n = n;
+    this.style = MEMO_STYLES[style] ? style : 'gradual';
+    this.warm = new Set(); // ranges ("start-end") you've played with all notes showing
     this.score = new Array(n).fill(0); // right tries in a row per note (from memory or not)
     this.hidden = new Set();
   }
 
   /** Start (or come back to) a range: hide about a third of it, the surest notes first. */
   enter(r) {
+    if (this.style === 'gradual') return; // nothing hidden until you've played it once with all notes
     const len = r.end - r.start;
     const already = this._in(r).length;
     this._hideMore(r, Math.max(0, Math.ceil(len / 3) - already));
@@ -21,10 +30,13 @@ export class Memory {
 
   _in(r) { return [...this.hidden].filter((i) => i >= r.start && i < r.end); }
 
+  /** Gradual: still warming up on this range (play it once with every note showing)? */
+  warmingUp(r) { return this.style === 'gradual' && !this.warm.has(`${r.start}-${r.end}`); }
+
   /** Which notes of the range to hide next: highest score first, then spread out (later notes first in a tie). */
-  _hideMore(r, k) {
+  _hideMore(r, k, minScore = 0) {
     const cand = [];
-    for (let i = r.start; i < r.end; i++) if (!this.hidden.has(i)) cand.push(i);
+    for (let i = r.start; i < r.end; i++) if (!this.hidden.has(i) && this.score[i] >= minScore) cand.push(i);
     cand.sort((a, b) => this.score[b] - this.score[a] || this._spread(b) - this._spread(a) || b - a);
     for (const i of cand.slice(0, k)) this.hidden.add(i);
   }
@@ -52,7 +64,13 @@ export class Memory {
     const revealed = marks.filter((m) => (m.verdict === 'wrong' || m.verdict === 'skipped') && this.hidden.has(m.index)).map((m) => m.index);
     for (const i of revealed) this.hidden.delete(i);
     const before = new Set(this.hidden);
-    if (good) this._hideMore(r, (r.end - r.start) > 6 ? 2 : 1);
-    return { revealed, hid: [...this.hidden].filter((i) => !before.has(i)) };
+    let warmedUp = false;
+    if (good && this.style === 'quick') this._hideMore(r, (r.end - r.start) > 6 ? 2 : 1);
+    if (good && this.style === 'gradual') {
+      if (this.warmingUp(r)) { this.warm.add(`${r.start}-${r.end}`); warmedUp = true; }
+      // only notes you've earned: right in at least your last 2 tries
+      if (!revealed.length) this._hideMore(r, (r.end - r.start) > 6 ? 2 : 1, 2);
+    }
+    return { revealed, hid: [...this.hidden].filter((i) => !before.has(i)), warmedUp };
   }
 }
