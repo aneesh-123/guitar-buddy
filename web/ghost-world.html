@@ -14,7 +14,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe3f2; fon
 canvas#world { display: block; width: 100vw; height: 100vh; cursor: grab; }
 canvas#world:active { cursor: grabbing; }
 .hud { position: fixed; left: 16px; top: 14px; background: rgba(255,255,255,.82); border-radius: 12px; padding: 8px 12px;
-  font-size: 13px; line-height: 1.5; box-shadow: 0 2px 10px rgba(0,0,0,.08); pointer-events: none; max-width: 340px; }
+  font-size: 13px; line-height: 1.5; box-shadow: 0 2px 10px rgba(0,0,0,.08); pointer-events: none; max-width: 420px; }
 .hud b { font-weight: 600; }
 kbd { font: 600 11px/1 ui-monospace, Menlo, monospace; background: #fff; border: 1px solid #c9ced8; border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; }
 .goal { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); background: #1b1f2a; color: #fff; border-radius: 999px;
@@ -30,6 +30,7 @@ kbd { font: 600 11px/1 ui-monospace, Menlo, monospace; background: #fff; border:
 button { font: 600 14px/1 "Inter", system-ui; border: 1px solid #c9ced8; background: #fff; color: #1b1f2a; border-radius: 999px; padding: 9px 13px; cursor: pointer; }
 button:hover { border-color: #6b7385; }
 button.primary { background: #1b1f2a; color: #fff; border-color: #1b1f2a; }
+button.primary kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
 .card { position: fixed; right: 16px; bottom: 16px; width: min(360px, calc(100vw - 32px)); background: #fff; border-radius: 16px; padding: 14px 16px;
   box-shadow: 0 8px 28px rgba(0,0,0,.18); border-top: 6px solid var(--c, #1b1f2a); }
 .card h3 { margin: 0 0 4px; font: 800 20px/1.15 "Bricolage Grotesque", system-ui; }
@@ -49,7 +50,7 @@ button.primary { background: #1b1f2a; color: #fff; border-color: #1b1f2a; }
 </head>
 <body>
 <canvas id="world"></canvas>
-<div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; drag to look<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck</div>
+<div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer the bot with <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> or <kbd>Enter</kbd></div>
 <div class="goal" id="goal">Go pluck the giant guitar's thickest string</div>
 <div class="prompt" id="prompt" hidden></div>
 <div class="bubble" id="bubble" hidden></div>
@@ -59,13 +60,14 @@ button.primary { background: #1b1f2a; color: #fff; border-color: #1b1f2a; }
     <h1>There's a giant guitar out there.</h1>
     <p>Walk over, climb on, and pluck its thickest string. Someone is listening.</p>
     <div class="keys">
-      <span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span><span>walk (arrow keys work too)</span>
+      <span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span><span>walk (hold <kbd>Shift</kbd> to run)</span>
       <span><kbd>Space</kbd></span><span>jump</span>
-      <span>drag mouse</span><span>look around (scroll to zoom)</span>
+      <span><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></span><span>look around (<kbd>Z</kbd> <kbd>X</kbd> zoom). The mouse works too.</span>
+      <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> / <kbd>Enter</kbd></span><span>answer the bot, press buttons</span>
       <span>hold <kbd>E</kbd></span><span>pull a string, let go to pluck</span>
     </div>
     <p style="font-size:14px">Sound on. Headphones help: the low string is very low.</p>
-    <div><button class="primary" id="startBtn">Let's go</button></div>
+    <div><button class="primary" id="startBtn">Let's go <kbd style="margin-left:6px">Enter</kbd></button></div>
   </div>
 </div>
 
@@ -299,7 +301,19 @@ const floorAt = (x, z) => Math.max(landHeight(x, z), guitarTop(x, z));
 const keys = {};
 let started = false;
 addEventListener('keydown', e => {
-  if (!started) return;
+  if (!started) { if (e.code === 'Enter') { e.preventDefault(); start(); } return; }
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+  if (!e.repeat) {
+    // keyboard answers: 1/2/3 pick a bot option, Enter presses the main button on screen
+    const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
+    const bubbleBtns = ui.bubble.hidden ? [] : [...ui.bubble.querySelectorAll('button')];
+    if (n !== undefined && bubbleBtns[n]) { bubbleBtns[n].click(); return; }
+    if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+      const b = bubbleBtns.find(x => x.classList.contains('primary')) || (bubbleBtns.length === 1 && bubbleBtns[0])
+        || (!ui.card.hidden && ui.card.querySelector('button'));
+      if (b) { e.preventDefault(); b.click(); return; }
+    }
+  }
   keys[e.code] = true;
   if (e.code === 'Space') { e.preventDefault(); if (me.onGround) { me.vy = 7.2; me.onGround = false; } }
 });
@@ -351,7 +365,7 @@ const ui = { goal: document.getElementById('goal'), prompt: document.getElementB
 let phase = 'find';  // find -> asked -> landscape
 let bubbleAnchor = null;
 function say(html, opts = []) {
-  ui.bubble.innerHTML = `<div class="who">Listener bot</div><div>${html}</div>` + (opts.length ? `<div class="opts">${opts.map((o, i) => `<button data-i="${i}" class="${o.primary ? 'primary' : ''}">${o.label}</button>`).join('')}</div>` : '');
+  ui.bubble.innerHTML = `<div class="who">Listener bot</div><div>${html}</div>` + (opts.length ? `<div class="opts">${opts.map((o, i) => `<button data-i="${i}" class="${o.primary ? 'primary' : ''}">${opts.length > 1 ? `<kbd>${i + 1}</kbd> ` : ''}${o.label}${opts.length === 1 ? ' <kbd>Enter</kbd>' : ''}</button>`).join('')}</div>` : '');
   ui.bubble.hidden = false; ui.bubble.classList.remove('fade'); void ui.bubble.offsetWidth; ui.bubble.classList.add('fade');
   ui.bubble.querySelectorAll('button').forEach(b => b.onclick = () => opts[+b.dataset.i].go());
   bubbleAnchor = robot; robotTalk();
@@ -399,7 +413,7 @@ function showCard(k) {
   seen.add(k);
   const c = CARDS[k], r = RIDGES[k];
   ui.card.style.setProperty('--c', r.color);
-  ui.card.innerHTML = `<h3>${c.t}</h3><p>${c.p}</p>` + (c.more ? `<div class="opts"><button class="primary" id="whyBtn">Why is it here?</button></div>` : '');
+  ui.card.innerHTML = `<h3>${c.t}</h3><p>${c.p}</p>` + (c.more ? `<div class="opts"><button class="primary" id="whyBtn">Why is it here? <kbd>Enter</kbd></button></div>` : '');
   ui.card.hidden = false; ui.card.classList.remove('fade'); void ui.card.offsetWidth; ui.card.classList.add('fade');
   const w = document.getElementById('whyBtn');
   if (w) w.onclick = () => {
@@ -450,10 +464,19 @@ function frame(now) {
   // movement relative to camera yaw
   let fx = 0, fz = 0;
   if (started && !holding) {
-    if (keys.KeyW || keys.ArrowUp) fz -= 1;
-    if (keys.KeyS || keys.ArrowDown) fz += 1;
-    if (keys.KeyA || keys.ArrowLeft) fx -= 1;
-    if (keys.KeyD || keys.ArrowRight) fx += 1;
+    if (keys.KeyW) fz -= 1;
+    if (keys.KeyS) fz += 1;
+    if (keys.KeyA) fx -= 1;
+    if (keys.KeyD) fx += 1;
+  }
+  // keyboard camera
+  if (started) {
+    const turn = (keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0), tilt = (keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0);
+    const zoom = (keys.KeyX ? 1 : 0) - (keys.KeyZ ? 1 : 0);
+    if (turn || tilt || zoom) camSwing = null;
+    camYaw += turn * 2.2 * dt;
+    camPitch = Math.max(.05, Math.min(1.3, camPitch + tilt * 1.2 * dt));
+    camDist = Math.max(4, Math.min(30, camDist + zoom * 14 * dt));
   }
   const moving = fx || fz;
   if (moving) {
@@ -552,10 +575,12 @@ function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.asp
 addEventListener('resize', resize); resize();
 requestAnimationFrame(frame);
 
-document.getElementById('startBtn').onclick = () => {
+function start() {
+  if (started) return;
   actx(); started = true; document.getElementById('intro').hidden = true; canvas.focus();
   setTimeout(() => say('Hi! I\'m a listener. I write down every note I hear. Go pluck that giant guitar\'s <b>thickest</b> string for me?', [{ label: 'On it', primary: true, go: hush }]), 400);
-};
+}
+document.getElementById('startBtn').onclick = start;
 // handy for testing
 window.__world = { me, strings, startPull, releasePull, get phase() { return phase; }, raiseLandscape, answers, setCam: (y, p, d) => { camYaw = y; camPitch = p; camDist = d; } };
 </script>
