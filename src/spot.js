@@ -28,19 +28,19 @@ export const SPOT_DEFAULTS = {
 export function passageFromSong(song, from, to = from) {
   const idx = song.bars.map((b, i) => (b >= from && b <= to ? i : -1)).filter((i) => i >= 0);
   if (!idx.length) return null;
-  const notes = idx.map((i, k) => ({ ...song.notes[i], index: k, songIndex: i, bar: song.bars[i] }));
   const beats = song.beatAt ? idx.map((i) => song.beatAt[i] - song.beatAt[idx[0]]) : null;
+  const notes = idx.map((i, k) => ({ ...song.notes[i], index: k, songIndex: i, bar: song.bars[i], ...(beats ? { beat: beats[k] } : {}) }));
   return { from, to, notes, beats, bpm: song.bpm || null };
 }
 
 /** Did the judge hear what you meant to play? intent: 'clean' | 'any' | 'wrong:<i>:<midi>' | 'skip:<i>' */
 export function heardMeant(intent, t) {
-  const blamed = t.wrong.length + t.stray.length > 0;
+  const blamed = t.wrong.length + t.stray.length + (t.skipped || []).length > 0;
   if (intent === 'clean') return t.good;
   if (intent === 'any') return !t.good && !t.unsure;
   const [kind, i, m] = intent.split(':');
   if (kind === 'wrong') return t.wrong.includes(+i) && t.verdicts[+i].heard === +m;
-  if (kind === 'skip') return !blamed && t.unheard.includes(+i);
+  if (kind === 'skip') return (t.skipped || []).includes(+i);
   return null;
 }
 
@@ -101,7 +101,38 @@ export function alignTry(expected, heardAll, far = SPOT_DEFAULTS.farSemis) {
     const near = [expected[v.index - 1], expected[v.index + 1]].filter(Boolean).map((e) => e.midi);
     if (near.includes(v.heard)) { v.verdict = 'unheard'; v.doubt = v.heard; delete v.heard; }
   }
+  markSkips(verdicts, expected);
   return { verdicts, extras };
+}
+
+/**
+ * A note nothing was heard for, between two notes that were heard, is called SKIPPED (a real
+ * slip) when those two came too close together to fit it in: under 0.6 of the time the rhythm
+ * says they should be apart (rests counted as half a beat), at your own tempo in this try. If the mic just missed it, the gap is
+ * normal (you still took the time to play it). Needs each note's beat (n.beat).
+ */
+export function markSkips(verdicts, expected, ratio = 0.6) {
+  if (expected.some((e) => e.beat == null)) return;
+  const heard = verdicts.filter((v) => v.verdict === 'right' && v.time != null);
+  // your tempo in this try: median seconds per beat between neighbouring heard notes
+  const spb = [];
+  for (let k = 1; k < heard.length; k++) {
+    const db = expected[heard[k].index].beat - expected[heard[k - 1].index].beat;
+    if (db > 0 && db <= 1) spb.push((heard[k].time - heard[k - 1].time) / db);
+  }
+  if (spb.length < 3) return;
+  spb.sort((a, b) => a - b);
+  const tempo = spb[spb.length >> 1];
+  for (let i = 1; i < verdicts.length - 1; i++) {
+    const v = verdicts[i], a = verdicts[i - 1], b = verdicts[i + 1];
+    if (v.verdict !== 'unheard' || v.doubt != null || a.time == null || b.time == null) continue;
+    // rests get squeezed when you practise slowly, so count at most half a beat per step
+    const step = (x, y) => Math.min(0.5, expected[y].beat - expected[x].beat);
+    const want = (step(i - 1, i) + step(i, i + 1)) * tempo;
+    const gap = b.time - a.time;
+    // under 0.15 s is two detections of one pluck, not a skip
+    if (want > 0 && gap >= 0.15 && gap < ratio * want) v.verdict = 'skipped';
+  }
 }
 
 /**
@@ -119,16 +150,18 @@ export function judgeTry(verdicts, o = SPOT_DEFAULTS, extras = [], expected = nu
   const stray = expected ? extras.filter((x) => x.before != null
     && x.midi !== expected[x.before].midi && x.midi !== expected[x.before - 1].midi).map((x) => ({ before: x.before, midi: x.midi })) : [];
   const unheard = verdicts.filter((v) => v.verdict === 'unheard').map((v) => v.index);
-  const right = n - wrong.length - unheard.length;
+  const skipped = verdicts.filter((v) => v.verdict === 'skipped').map((v) => v.index);
+  const right = n - wrong.length - unheard.length - skipped.length;
   // no blame and at most 1 in 6 not caught = good; no blame but more not caught = can't tell
-  const good = !wrong.length && !stray.length && unheard.length <= Math.max(1, Math.floor(n / 6));
-  const unsure = !wrong.length && !stray.length && !good;
+  const slip = wrong.length || stray.length || skipped.length;
+  const good = !slip && unheard.length <= Math.max(1, Math.floor(n / 6));
+  const unsure = !slip && !good;
   // stopped partway (3+ notes at the end not heard) or started partway: say so instead of "missed"
   let last = n - 1; while (last >= 0 && verdicts[last].verdict === 'unheard') last--;
   let first = 0; while (first < n && verdicts[first].verdict === 'unheard') first++;
   const stoppedAt = !good && n - 1 - last >= 3 && last >= 0 ? last + 1 : null;
   const startedAt = !good && first >= 3 && first < n ? first : null;
-  return { good, unsure, right, total: n, wrong, unheard, stray, stoppedAt, startedAt };
+  return { good, unsure, right, total: n, wrong, unheard, skipped, stray, stoppedAt, startedAt };
 }
 
 /**

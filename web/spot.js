@@ -102,6 +102,7 @@ function sayTry(t) {
   if (t.unsure && t.startedAt != null) return { cls: '', txt: `I only heard from note ${t.startedAt + 1} on. Start from note 1 so I can follow.` };
   if (t.unsure) return { cls: '', txt: `Nothing sounded wrong, but I didn’t catch ${t.unheard.length} notes (${list(t.unheard)}), so I can’t be sure. My miss, not yours.` };
   const bits = t.wrong.map((i) => `note ${i + 1} should be ${fretName(notes[i])}, heard ${heardAs(notes[i], t.verdicts[i].heard)}`);
+  for (const i of t.skipped || []) bits.push(`note ${i + 1} (${fretName(notes[i])}) got skipped`);
   for (const s of t.stray) bits.push(`an extra ${midiToName(s.midi)} before note ${s.before + 1}`);
   return { cls: 'bad', txt: bits.join('; ').replace(/^./, (c) => c.toUpperCase()) + '.' };
 }
@@ -129,7 +130,7 @@ function addTry(t) {
   if (tries.length === 1) $('tries').innerHTML = '';
   const row = document.createElement('div');
   row.className = 'try';
-  const dots = t.verdicts.map((v) => `<span class="${v.verdict[0]}">${v.verdict === 'right' ? '●' : v.verdict === 'wrong' ? '✕' : '○'}</span>`).join('');
+  const dots = t.verdicts.map((v) => `<span class="${v.verdict === 'skipped' ? 'w' : v.verdict[0]}">${v.verdict === 'right' ? '●' : v.verdict === 'wrong' ? '✕' : v.verdict === 'skipped' ? '✕' : '○'}</span>`).join('');
   const meant = entry.intent === 'clean' ? 'you played it clean' : 'you made a mistake';
   const ok = entry.match ? (entry.intent === 'clean' ? 'it agreed' : 'it caught it') : (entry.intent === 'clean' ? 'it wrongly blamed you' : 'it missed it');
   row.innerHTML = `<span class="t">Try ${k}</span><span class="dots">${dots}</span>
@@ -195,7 +196,7 @@ function save() {
   const all = new Float32Array(recLen);
   let o = 0; for (const q of rec) { for (let i = 0; i < q.length; i++) all[o + i] = q[i] / 32767; o += q.length; }
   const labels = { kind: 'spot-hearing-check', version: (document.querySelector('meta[name=version]') || {}).content || null,
-    song: def && def.title, bars: [from, to || from], notes: notes.map((n) => ({ string: n.string, fret: n.fret, midi: n.midi })),
+    song: def && def.title, bars: [from, to || from], notes: notes.map((n) => ({ string: n.string, fret: n.fret, midi: n.midi, beat: n.beat })),
     mic: micInfo, tries, savedAt: new Date().toISOString() };
   const blob = new Blob([encodeWav(all, ctx.sampleRate, labels)], { type: 'audio/wav' });
   const a = document.createElement('a');
