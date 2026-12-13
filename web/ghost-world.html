@@ -36,6 +36,18 @@ button.primary kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
 .card h3 { margin: 0 0 4px; font: 800 20px/1.15 "Bricolage Grotesque", system-ui; }
 .card p { margin: 0; }
 .card .opts { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+.autopill { position: fixed; left: 16px; bottom: 16px; background: rgba(255,255,255,.9); border-radius: 999px; padding: 8px 14px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,.1); pointer-events: none; }
+.autopill.on { background: #1b1f2a; color: #fff; }
+.autopill.on kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
+.road { position: fixed; right: 16px; top: 14px; background: rgba(255,255,255,.9); border-radius: 14px; padding: 10px 12px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,.1); pointer-events: none; min-width: 200px; }
+.road .rt { font: 700 11px/1 "Bricolage Grotesque", system-ui; letter-spacing: .06em; text-transform: uppercase; color: #6b7385; margin-bottom: 6px; }
+.road .rs { display: flex; gap: 8px; align-items: center; padding: 2px 0; color: #8b90a0; }
+.road .rs span { width: 18px; height: 18px; border-radius: 50%; background: #e6e9ef; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+.road .rs.done { color: #1fae5b; } .road .rs.done span { background: #1fae5b; color: #fff; }
+.road .rs.now { color: #1b1f2a; font-weight: 600; } .road .rs.now span { background: #1b1f2a; color: #fff; }
+button.more { font-size: 12px; padding: 5px 10px; margin-top: 8px; background: #f3f5f9; border-color: #e0e3ea; }
+.moretext { margin-top: 8px; font-size: 14px; color: #444b5c; border-left: 3px solid #e0a100; padding-left: 10px; }
+.row2 { display: flex; gap: 8px; flex-wrap: wrap; }
 .intro { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(191,227,242,.55); backdrop-filter: blur(3px); }
 .intro .box { background: #fff; border-radius: 20px; padding: 26px 28px; max-width: 460px; box-shadow: 0 12px 40px rgba(0,0,0,.18); display: grid; gap: 12px; }
 .intro h1 { margin: 0; font: 800 34px/1.05 "Bricolage Grotesque", system-ui; }
@@ -50,7 +62,9 @@ button.primary kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
 </head>
 <body>
 <canvas id="world"></canvas>
-<div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer the bot with <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> or <kbd>Enter</kbd></div>
+<div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer with <kbd>1</kbd> <kbd>2</kbd> or <kbd>Enter</kbd> · <kbd>M</kbd> more · <kbd>P</kbd> auto-play</div>
+<div class="autopill" id="autopill" hidden></div>
+<div class="road" id="road" hidden></div>
 <div class="goal" id="goal">Go pluck the giant guitar's thickest string</div>
 <div class="prompt" id="prompt" hidden></div>
 <div class="bubble" id="bubble" hidden></div>
@@ -67,7 +81,7 @@ button.primary kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
       <span>hold <kbd>E</kbd></span><span>pull a string, let go to pluck</span>
     </div>
     <p style="font-size:14px">Sound on. Headphones help: the low string is very low.</p>
-    <div><button class="primary" id="startBtn">Let's go <kbd style="margin-left:6px">Enter</kbd></button></div>
+    <div class="row2"><button class="primary" id="startBtn"><kbd>1</kbd> Play it myself</button><button id="autoBtn"><kbd>2</kbd> Watch it play (jump in any time)</button></div>
   </div>
 </div>
 
@@ -316,13 +330,20 @@ const floorAt = (x, z) => Math.max(landHeight(x, z), guitarTop(x, z));
 const keys = {};
 let started = false;
 addEventListener('keydown', e => {
-  if (!started) { if (e.code === 'Enter') { e.preventDefault(); start(); } return; }
+  if (!started) {
+    if (e.code === 'Enter' || e.code === 'Digit1') { e.preventDefault(); start(false); }
+    if (e.code === 'Digit2') { e.preventDefault(); start(true); }
+    return;
+  }
+  if (e.code === 'KeyP' && !e.repeat) { setAuto(!auto.on); return; }
+  if (auto.on && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE'].includes(e.code)) setAuto(false);
+  if (e.code === 'KeyM' && !e.repeat) { const m = (!ui.bubble.hidden && ui.bubble.querySelector('[data-more]')) || (!ui.card.hidden && ui.card.querySelector('[data-more]')); if (m) { m.click(); return; } }
   if (e.code.startsWith('Arrow')) e.preventDefault();
   if (!e.repeat) {
     // keyboard answers: 1/2/3 pick a bot option, Enter presses the main button on screen
     const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
-    const bubbleBtns = ui.bubble.hidden ? [] : [...ui.bubble.querySelectorAll('button')];
-    const cardBtns = ui.card.hidden ? [] : [...ui.card.querySelectorAll('button')];
+    const bubbleBtns = ui.bubble.hidden ? [] : [...ui.bubble.querySelectorAll('button:not([data-more])')];
+    const cardBtns = ui.card.hidden ? [] : [...ui.card.querySelectorAll('button:not([data-more])')];
     if (n !== undefined && bubbleBtns[n]) { bubbleBtns[n].click(); return; }
     if (n !== undefined && !bubbleBtns.length && cardBtns[n]) { cardBtns[n].click(); return; }
     if (e.code === 'Enter' || e.code === 'NumpadEnter') {
@@ -384,19 +405,23 @@ const ui = { goal: document.getElementById('goal'), prompt: document.getElementB
 let phase = 'find';
 let bubbleAnchor = null;
 const btns = opts => opts.length ? `<div class="opts">${opts.map((o, i) => `<button data-i="${i}" class="${o.primary ? 'primary' : ''}">${opts.length > 1 ? `<kbd>${i + 1}</kbd> ` : ''}${o.label}${opts.length === 1 ? ' <kbd>Enter</kbd>' : ''}</button>`).join('')}</div>` : '';
-function say(html, opts = []) {
-  ui.bubble.innerHTML = `<div class="who">Listener bot</div><div>${html}</div>` + btns(opts);
+const moreBtn = more => more ? `<button class="more" data-more>More <kbd>M</kbd></button>` : '';
+function wireMore(el, more) { const b = el.querySelector('[data-more]'); if (b) b.onclick = () => { b.outerHTML = `<div class="moretext">${more}</div>`; }; }
+function say(html, opts = [], more = '') {
+  ui.bubble.innerHTML = `<div class="who">Listener bot</div><div>${html}</div>${moreBtn(more)}` + btns(opts);
+  wireMore(ui.bubble, more);
   ui.bubble.hidden = false; ui.bubble.classList.remove('fade'); void ui.bubble.offsetWidth; ui.bubble.classList.add('fade');
   ui.bubble.querySelectorAll('button').forEach(b => b.onclick = () => opts[+b.dataset.i].go());
   bubbleAnchor = robot; robotTalk();
 }
 function hush() { ui.bubble.hidden = true; bubbleAnchor = null; }
 let cardKey = null;
-function card(key, title, html, opts = [], color = '#1b1f2a') {
+function card(key, title, html, opts = [], color = '#1b1f2a', more = '') {
   if (key === cardKey) return; cardKey = key;
   if (key == null) { ui.card.hidden = true; return; }
   ui.card.style.setProperty('--c', color);
-  ui.card.innerHTML = `<h3>${title}</h3><p>${html}</p>` + btns(opts);
+  ui.card.innerHTML = `<h3>${title}</h3><p>${html}</p>${moreBtn(more)}` + btns(opts);
+  wireMore(ui.card, more);
   ui.card.querySelectorAll('button').forEach(b => b.onclick = () => opts[+b.dataset.i].go());
   ui.card.hidden = false; ui.card.classList.remove('fade'); void ui.card.offsetWidth; ui.card.classList.add('fade');
 }
@@ -408,9 +433,10 @@ const later = (ms, f) => setTimeout(f, ms);
 // ---------- stripe labels ----------
 let labels = [];
 function labelTex(text, color) {
-  const c = document.createElement('canvas'); c.width = 160; c.height = 128; const x = c.getContext('2d');
-  x.fillStyle = color; x.beginPath(); x.roundRect(8, 8, 144, 112, 56); x.fill();
-  x.fillStyle = '#fff'; x.font = `800 ${text.length > 2 ? 52 : 64}px "Bricolage Grotesque", system-ui`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 80, 68);
+  const wide = text.length > 5, W = wide ? 360 : 160;
+  const c = document.createElement('canvas'); c.width = W; c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = color; x.beginPath(); x.roundRect(8, 8, W - 16, 112, 56); x.fill();
+  x.fillStyle = '#fff'; x.font = `800 ${wide ? 62 : text.length > 2 ? 52 : 64}px "Bricolage Grotesque", system-ui`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, W / 2, 68);
   return new THREE.CanvasTexture(c);
 }
 function labelText(st) { return letter(st.m) + (st.ghostFx ? '?' : '') + (st.mark === 'real' ? ' ✓' : st.mark === 'ghost' ? ' ✗' : ''); }
@@ -445,20 +471,22 @@ function padUnderPlayer() {
 const pieceMeshes = PIECE_COL.map((c, k) => {
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .9 }));
   mesh.visible = false; scene.add(mesh);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(k === 0 ? 'whole' : k === 1 ? '½' : k === 2 ? '⅓' : k === 3 ? '¼' : '⅕', c), transparent: true, depthWrite: false }));
-  sp.scale.set(1.6, 1.28, 1); sp.visible = false; scene.add(sp);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex(['whole → E', '½ → E', '⅓ → B', '¼ → E', '⅕ → G#'][k], c), transparent: true, depthWrite: false }));
+  sp.scale.set(3.4, 1.2, 1); sp.visible = false; scene.add(sp);
   return { mesh, sp, n: k + 1 };
 });
 const PIECE_Z = STRING_Z[0] + 3.2, PIECE_Y0 = STRING_Y + 1.6, PIECE_DY = 1.35;
 let pieceDemo = null; // { t0, hl }
-function drawPieces(t, hl) {
+const ease = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+function drawPieces(t, hl, lift = 1) {
   pieceMeshes.forEach(p => {
-    const y0 = PIECE_Y0 + (p.n - 1) * PIECE_DY, big = hl === p.n - 1 ? 1 : .55;
+    const y0 = STRING_Y + (PIECE_Y0 + (p.n - 1) * PIECE_DY - STRING_Y) * lift, big = hl === p.n - 1 ? 1 : .55;
+    const z0 = STRING_Z[0] + (PIECE_Z - STRING_Z[0]) * lift;
     const pts = [];
-    for (let i = 0; i <= 50; i++) { const u = i / 50; pts.push(new THREE.Vector3(BRIDGE_X + u * (NUT_X - BRIDGE_X), y0 + .55 * big * Math.sin(p.n * Math.PI * u) * Math.cos(2 * Math.PI * .7 * p.n * t), PIECE_Z)); }
+    for (let i = 0; i <= 50; i++) { const u = i / 50; pts.push(new THREE.Vector3(BRIDGE_X + u * (NUT_X - BRIDGE_X), y0 + .55 * big * Math.sin(p.n * Math.PI * u) * Math.cos(2 * Math.PI * .7 * p.n * t), z0)); }
     p.mesh.geometry.dispose(); p.mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 50, hl === p.n - 1 ? .16 : .09, 6, false);
     p.mesh.material.opacity = hl < 0 || hl === p.n - 1 ? 1 : .35;
-    p.sp.position.set(BRIDGE_X - 2.2, y0, PIECE_Z); p.sp.material.opacity = p.mesh.material.opacity;
+    p.sp.position.set(BRIDGE_X - 3.6, y0, z0); p.sp.material.opacity = Math.max(.6, p.mesh.material.opacity) * lift;
     p.mesh.visible = p.sp.visible = true;
   });
 }
@@ -488,25 +516,26 @@ function showBeacons(st) {
 
 // ---------- phases ----------
 function goPhase(p) {
-  phase = p; refreshCard(); card(null);
+  phase = p; refreshCard(); card(null); updateRoadmap();
   if (p === 'pieces-go') {
-    goal('Go back to the guitar and pluck the thick string again. Watch the string.');
-    say('Good question. Let\'s find out. Go back to the guitar and pluck the thick string again, and keep your eyes on the string.', [{ label: 'OK', primary: true, go: hush }]);
+    goal('Pluck the thick string again and watch it');
+    say('Let\'s find out. Pluck the thick string again and <b>watch it</b>.', [{ label: 'OK', primary: true, go: hush }]);
+    showRoadmap();
   }
   if (p === 'pad7') {
-    showPads(true); goal('Stand on the glowing pad at fret 7, then pluck the thick string');
-    say('Want proof? I put a glowing pad on the string at <b>fret 7</b>. Stand on it and pluck. Standing there is like resting a finger lightly on the string.', [{ label: 'OK', primary: true, go: hush }]);
+    showPads(true); goal('Stand on the 7 pad, then pluck');
+    say('Stand on the glowing <b>7</b> pad and pluck.', [{ label: 'OK', primary: true, go: hush }], 'Standing there is like resting a finger lightly on the string at fret 7, without pressing down.');
   }
   if (p === 'sort') {
     showPads(false); stripes.forEach(s => s.wt = 1);
-    goal('Walk along the stripes. Which ones would fool the bot?');
-    say('Quick check. Walk along the stripes. For each one, tell me: would it fool me into writing down a <b>different</b> note than the one you played?', [{ label: 'OK', primary: true, go: hush }]);
+    goal('Walk the stripes: which ones trick the bot?');
+    say('Quick check: which stripes would trick me into writing a <b>wrong</b> note?', [{ label: 'OK', primary: true, go: hush }]);
     camSwing = { yaw: Math.PI * .92, pitch: .6, dist: 20 };
   }
   if (p === 'partners') {
-    goal('Stand on the big E stripe, then on the B stripe. Watch the beacons.');
+    goal('Stand on the big E stripe, then the B. Watch the beacons.');
     visitedPartners.clear();
-    say('So how could I tell the B is fake? Here\'s a trick. Stand on a stripe and beacons pop up where that note\'s <b>own</b> pieces should be. Try the big E stripe, then the B.', [{ label: 'OK', primary: true, go: hush }]);
+    say('How do I spot a fake? Stand on a stripe and watch the <b>beacons</b>.', [{ label: 'OK', primary: true, go: hush }], 'Beacons pop up where that note\'s own pieces would be. A real note has its own pieces, just like your E did.');
   }
   if (p === 'game1' || p === 'game2') startRound(p === 'game1' ? 0 : 1);
   if (p === 'finale') finale();
@@ -514,7 +543,7 @@ function goPhase(p) {
 
 function onFirstLowE() {
   phase = 'asked'; goal('');
-  later(900, () => say('Whoa. I heard <b>two</b> notes: an <b>E</b>… and a <b>B</b>!<br>You only plucked one string. How many did <i>you</i> hear?', [
+  later(900, () => say('I heard <b>two</b> notes: <b>E</b> and <b>B</b>! How many did you hear?', [
     { label: 'Just one', go: () => afterAnswer('one') },
     { label: 'Two', go: () => afterAnswer('two') },
     { label: 'Not sure', go: () => afterAnswer('unsure') },
@@ -522,10 +551,10 @@ function onFirstLowE() {
 }
 function afterAnswer(a) {
   answers.push({ q: 'how-many', a, t: Date.now() });
-  const lead = a === 'one' ? 'One? Hmm. Then where did my B come from?'
-    : a === 'two' ? 'See! Wait… you really heard two? Most people hear one.'
-    : 'Same, honestly. Let me show you what I heard.';
-  say(`${lead}<br>Look at the ground. This is how I see sound.`, []);
+  const lead = a === 'one' ? 'One? Then where\'s my B from?'
+    : a === 'two' ? 'Nice ears! Most people hear one.'
+    : 'Let me show you.';
+  say(`${lead} Look at the ground.`, []);
   later(1200, raiseLandscape);
 }
 function raiseLandscape() {
@@ -533,16 +562,16 @@ function raiseLandscape() {
   const t0 = performance.now();
   (function grow() { rise = Math.min(1, (performance.now() - t0) / 2600); if (rise < 1) requestAnimationFrame(grow); })();
   later(2600, () => {
-    say('Every pluck draws stripes like these. Each stripe is a note I hear. Walk out and look at them. One of them is a note you never played.', [{ label: 'OK', primary: true, go: hush }]);
-    goal('Walk onto the stripes. Find the one that doesn\'t belong');
+    say('Each stripe is a note I heard. One is a note you <b>never played</b>. Find it!', [{ label: 'OK', primary: true, go: hush }]);
+    goal('Walk onto the stripes. Find the odd one out');
   });
 }
 const LAND_CARDS = {
-  1: ['The note you played', 'This big stripe is your low E. Loudest, and it rings the longest.'],
-  2: ['Another E', 'Same note name, just higher. It came out of the same string. The bot doesn\'t mind this one: it\'s still an E.'],
-  3: ['The B you never played', 'Here\'s the B the bot heard. Nobody played a B. So why is it here, and why does it flicker?'],
-  4: ['Another E', 'Higher still, and still an E.'],
-  5: ['A faint one', 'Also not an E… but it\'s so quiet the bot usually ignores it.'],
+  1: ['Your note', 'The low E you plucked.'],
+  2: ['Another E', 'A higher E. Same name, so it\'s harmless.'],
+  3: ['The mystery B', 'Nobody played a B. So why is it here?'],
+  4: ['Another E', 'Even higher. Still an E.'],
+  5: ['A faint G#', 'Too quiet to matter much.'],
 };
 
 function onLowEPluck(st) {
@@ -563,34 +592,41 @@ function onLowEPluck(st) {
 
 function startPieces() {
   phase = 'pieces-show'; hush(); goal('');
-  pieceDemo = { t0: time, hl: -1 };
+  pieceDemo = { t0: time, hl: -9 };
   camFocus = new THREE.Vector3(13, 5.5, 3); camSwing = { yaw: .12, pitch: .22, dist: 30 };
 }
 const PIECE_LINES = [
-  'The <b>whole string</b> swings. That makes the note you played: the big E stripe.',
-  'At the same time it wiggles in <b>halves</b>. Each half sings a higher E.',
-  'And in <b>thirds</b>. A third of the string sings… a <b>B</b>. There\'s your mystery stripe.',
-  'And in <b>quarters</b>: another, even higher E.',
-  'And in <b>fifths</b>: that faint G# stripe.',
+  'The <b>whole</b> string swings → your <b>E</b>.',
+  'It <i>also</i> wiggles in <b>halves</b> → a higher E.',
+  '…and in <b>thirds</b> → a <b>B</b>! 👀',
+  '…and in <b>quarters</b> → an even higher E.',
+  '…and in <b>fifths</b> → a faint G#.',
 ];
+const P_START = 2.6, P_STEP = 3.2, P_END = P_START + 5 * P_STEP;
 function piecesTick() {
   if (!pieceDemo) return;
-  const t = time - pieceDemo.t0, step = 3.4, k = Math.floor((t - 1.5) / step);
-  const hl = t < 1.5 ? -1 : Math.min(4, k);
-  drawPieces(t, k > 4 ? -1 : hl);
+  const t = time - pieceDemo.t0, k = Math.floor((t - P_START) / P_STEP);
+  const hl = t < P_START ? -1 : k > 4 ? -2 : k;
+  const lift = t < P_END ? ease(t / 2) : 1 - ease((t - P_END - 1) / 1.6);
+  if (!pieceDemo.done) drawPieces(t, hl, lift);
   if (hl !== pieceDemo.hl) {
     pieceDemo.hl = hl;
-    stripes.forEach(s => { if (s.n === hl + 1) s.glow = 3; });
-    if (hl >= 0) card('piece' + hl, 'One string, five pieces', PIECE_LINES[hl], [], PIECE_COL[hl]);
-    else card('piece-intro', 'Slow motion', 'Your string doesn\'t just swing back and forth. Watch it come apart into pieces…');
-    if (hl >= 0) { const s = stripes.find(s => s.n === hl + 1); if (s) pluckPiece(s); }
+    if (hl >= 0) {
+      stripes.forEach(s => { if (s.n === hl + 1) s.glow = 3; });
+      card('piece' + hl, 'One string, many notes', PIECE_LINES[hl], [], PIECE_COL[hl]);
+      const s = stripes.find(s => s.n === hl + 1); if (s) pluckPiece(s);
+    } else if (hl === -1) card('piece-intro', 'Slow motion', 'Watch the string split apart…');
+    else {
+      card('piece-merge', 'All at once', 'Together they make <b>one</b> guitar sound.');
+      later(1000, () => { pluckSound(40, .9); stripes.forEach(s => s.glow = 2); });
+    }
   }
-  if (k > 4 && !pieceDemo.done) {
-    pieceDemo.done = true;
-    later(800, () => say('That\'s it! One string makes <b>five notes at once</b>. Your ear blends them into one sound. I hear every one, and the <b>thirds</b> piece is a B. So I write down a B you never played.', [
-      { label: 'Prove it', primary: true, go: () => { pieceDemo = null; camFocus = null; hidePieces(); goPhase('pad7'); camSwing = { yaw: .5, pitch: .45, dist: 12 }; } },
-      { label: 'Watch again', go: () => { pieceDemo = { t0: time, hl: -1 }; hush(); } },
-    ]));
+  if (t > P_END + 3 && !pieceDemo.done) {
+    pieceDemo.done = true; hidePieces();
+    say('One string plays <b>5 notes at once</b>. You hear one sound. I hear all 5, including the B.', [
+      { label: 'Prove it', primary: true, go: () => { pieceDemo = null; camFocus = null; goPhase('pad7'); camSwing = { yaw: .5, pitch: .45, dist: 12 }; } },
+      { label: 'Watch again', go: () => { pieceDemo = { t0: time, hl: -9 }; hush(); } },
+    ], 'These extra notes are called <b>overtones</b>. Every instrument has them, and they\'re why a guitar sounds like a guitar and not a beep. Your ear blends them into one note. A computer sees each one separately.');
   }
 }
 function pluckPiece(s) {
@@ -601,12 +637,12 @@ function pluckPiece(s) {
 function padResult(fret) {
   answers.push({ q: 'pad', fret, t: Date.now() });
   if (fret === 7) {
-    later(700, () => say('Only the <b>B</b> stripe is left! Resting a finger at fret 7 stops the big swing. Only the thirds piece keeps going, and it sings a B. That B was hiding inside your E all along.', [
-      { label: 'Try the fret 12 pad', go: () => { phase = 'pad12'; goal('Stand on the pad at fret 12, then pluck'); hush(); } },
+    later(700, () => say('Only the <b>B</b> is left! It was hiding inside your E.', [
       { label: 'Next', primary: true, go: () => goPhase('sort') },
-    ]));
+      { label: 'Try the 12 pad', go: () => { phase = 'pad12'; goal('Stand on the 12 pad, then pluck'); hush(); } },
+    ], 'Your foot is like a finger resting on the string. It stops the whole-string swing, so only the thirds piece keeps ringing, and that piece is a B. Guitarists call this a harmonic.'));
   } else {
-    later(700, () => say('Now only the <b>E</b> stripes above it are left. At fret 12 the string can only wiggle in halves (and quarters), and those sing higher E\'s.', [{ label: 'Next', primary: true, go: () => goPhase('sort') }]));
+    later(700, () => say('Now only higher <b>E</b>s are left: the halves.', [{ label: 'Next', primary: true, go: () => goPhase('sort') }]));
   }
 }
 
@@ -617,9 +653,9 @@ function sortCard(st, k) {
     card('sorted' + k, st.sorted === 'right' ? 'Got it' : 'Hmm, not quite', st.sortNote, [], st.hex);
     return;
   }
-  card('sort' + k, `The ${letter(st.m)} stripe`, `You played an E. Would this stripe fool the bot into writing down a <b>different</b> note?`, [
-    { label: 'No, it\'s still an E', go: () => sortAnswer(st, k, false) },
-    { label: 'Yes, it\'s a different note', go: () => sortAnswer(st, k, true) },
+  card('sort' + k, `The ${letter(st.m)} stripe`, `Would this trick the bot?`, [
+    { label: 'No, still an E', go: () => sortAnswer(st, k, false) },
+    { label: 'Yes, a different note', go: () => sortAnswer(st, k, true) },
   ], st.hex);
   void fam; void faint;
 }
@@ -628,13 +664,13 @@ function sortAnswer(st, k, fools) {
   const right = fools === truth;
   answers.push({ q: 'sort', m: st.m, right, t: Date.now() });
   st.sorted = right ? 'right' : 'wrong';
-  st.sortNote = !truth ? (right ? 'Right. It\'s an E, just higher, so writing "E" is still correct. Harmless.' : 'It\'s labelled E: same note, just higher. So it can\'t fool the bot into a different note.')
-    : faint ? (right ? 'Yes, G# is a different note. It\'s just so quiet that the bot usually ignores it.' : 'G# isn\'t an E, so it could fool the bot. It\'s just very quiet, so it usually doesn\'t.')
-    : (right ? 'Yes! This is the troublemaker. B is a different note, and it\'s loud.' : 'This one is a B, a different note from your E. That\'s exactly the one that fools the bot.');
+  st.sortNote = !truth ? (right ? 'Right, still an E. Harmless.' : 'It\'s an E, just higher. Harmless.')
+    : faint ? (right ? 'Yes, but it\'s very quiet.' : 'It\'s a G#, so it could. It\'s just very quiet.')
+    : (right ? 'Yes! The B is the troublemaker.' : 'It\'s a B: a different note. That\'s the trickster.');
   refreshCard(); sortCard(st, k);
   if (stripes.every(s => s.sorted)) {
     const wrong = stripes.filter(s => s.sorted === 'wrong').length;
-    later(1500, () => say((wrong ? 'Close enough! ' : 'Perfect. ') + 'The higher E\'s are harmless. The trouble is a piece that lands on a <b>different</b> note, like that B.', [{ label: 'So how do I catch it?', primary: true, go: () => goPhase('partners') }]));
+    later(1500, () => say((wrong ? 'Close! ' : 'Perfect! ') + 'The B is the problem.', [{ label: 'How do I catch it?', primary: true, go: () => goPhase('partners') }]));
   }
 }
 
@@ -642,21 +678,21 @@ function sortAnswer(st, k, fools) {
 const visitedPartners = new Set();
 function partnersCard(st, k) {
   const p = partnersOf(st.m), lit = p.filter(Boolean).length;
-  const verdict = lit === 4 ? '<b style="color:#1fae5b">All 4 lit. This note was really played.</b>'
-    : st.m % 12 === 4 && st.m !== 40 ? `Only ${lit} of 4 lit. It's a piece of the low E (harmless, it's still an E).`
-    : `<b style="color:#b8322a">${lit} of 4 lit. Nobody played this. It's just a piece of the low E: a ghost.</b>`;
-  card('partners' + k, `The ${letter(st.m)} stripe's beacons`, `The beacons show where this note's own pieces would be if it were really played. ${verdict}`, [], st.hex);
+  const verdict = lit === 4 ? '<b style="color:#1fae5b">4 of 4 green: really played.</b>'
+    : st.m % 12 === 4 && st.m !== 40 ? `${lit} of 4 green: just a piece of the low E (harmless).`
+    : `<b style="color:#b8322a">${lit} of 4 green: a ghost!</b>`;
+  card('partners' + k, `${letter(st.m)} stripe`, verdict, [], st.hex, 'Each beacon sits where one of this note\'s own pieces (halves, thirds, quarters, fifths) would land. A really played note brings all of them.');
   visitedPartners.add(st.m);
   if (visitedPartners.has(40) && visitedPartners.has(59) && !visitedPartners.has('done')) {
     visitedPartners.add('done');
-    later(2200, () => say('That\'s the trick! A real note always brings its own pieces with it, at the same spacing. The E has all of its partners. The B stands alone, so it\'s a <b>ghost</b>. Ready to catch some yourself?', [{ label: 'Let\'s go', primary: true, go: () => goPhase('game1') }]));
+    later(2200, () => say('Real notes bring their pieces. Ghosts come <b>alone</b>. Your turn!', [{ label: 'Let\'s go', primary: true, go: () => goPhase('game1') }]));
   }
 }
 
 // catch-the-ghost rounds
 const ROUNDS = [
-  { roots: [40], intro: 'Round 1. I just heard this. Which stripes did someone <b>really</b> play? Stand on each stripe and tell me.' },
-  { roots: [40, 59], intro: 'Round 2, trickier. Someone played something new. Check every stripe, even the B.' },
+  { roots: [40], intro: 'Round 1: which stripes were <b>really</b> played?' },
+  { roots: [40, 59], intro: 'Round 2: someone played something new. Check them all!' },
 ];
 let round = 0, roundMistakes = 0;
 function startRound(r) {
@@ -664,13 +700,13 @@ function startRound(r) {
   setSound(ROUNDS[r].roots, 'game'); rippleT = 0; pulse = 1;
   ROUNDS[r].roots.forEach(m => pluckSound(m, .9));
   goal(`Round ${r + 1}: mark every stripe as really played or ghost`);
-  const tip = r === 1 && answers.some(a => a.q === 'round' && a.round === 0 && a.mistakes > 0) ? '<br><i>Tip: count the green beacons. All 4 green means really played.</i>' : '';
+  const tip = r === 1 && answers.some(a => a.q === 'round' && a.round === 0 && a.mistakes > 0) ? '<br><i>Tip: 4 green beacons = really played.</i>' : '';
   say(ROUNDS[r].intro + tip, [{ label: 'OK', primary: true, go: hush }]);
   camSwing = { yaw: Math.PI * .92, pitch: .6, dist: 20 };
 }
 function gameCard(st, k) {
   const lit = partnersOf(st.m).filter(Boolean).length;
-  card('game' + k + (st.mark || ''), `The ${letter(st.m)} stripe`, `Beacons lit: <b>${lit} of 4</b>.` + (st.mark ? ` You said: <b>${st.mark === 'real' ? 'really played' : 'ghost'}</b>.` : ''), [
+  card('game' + k + (st.mark || ''), `${letter(st.m)} stripe`, `<b>${lit} of 4</b> green.` + (st.mark ? ` You said: ${st.mark === 'real' ? 'played' : 'ghost'}.` : ''), [
     { label: 'Really played', go: () => markStripe(st, k, 'real') },
     { label: 'Ghost', go: () => markStripe(st, k, 'ghost') },
   ], st.mark === 'real' ? '#1fae5b' : st.mark === 'ghost' ? '#8b90a0' : GAME_COL);
@@ -684,27 +720,44 @@ function markStripe(st, k, m) {
     roundMistakes++;
     wrong.forEach(s => { s.mark = null; relabel(stripes.indexOf(s)); });
     refreshCard();
-    say(`Almost! Look again at: <b>${wrong.map(s => letter(s.m)).join(', ')}</b>. ${roundMistakes > 1 ? 'Stand on it and count the green beacons: 4 green means really played.' : 'Check its beacons.'}`, [{ label: 'OK', primary: true, go: hush }]);
+    say(`Almost! Check <b>${wrong.map(s => letter(s.m)).join(', ')}</b> again.${roundMistakes > 1 ? ' 4 green = played.' : ''}`, [{ label: 'OK', primary: true, go: hush }]);
   } else if (round === 0) {
-    say('Yes! Only the E was really played. Everything else is its pieces, including that B.', [{ label: 'Next round', primary: true, go: () => goPhase('game2') }]);
+    say('Yes! Only the E was played.', [{ label: 'Next round', primary: true, go: () => goPhase('game2') }]);
   } else {
-    say('You got it! This time the B had <b>all its partners</b>, so someone really played it. Same B stripe, different answer, and you could tell.', [{ label: 'Finish', primary: true, go: () => goPhase('finale') }]);
+    say('Yes! This time the B had <b>all</b> its beacons, so it was really played.', [{ label: 'Finish', primary: true, go: () => goPhase('finale') }]);
   }
 }
 function finale() {
-  goal(''); showBeacons(null);
+  goal(''); showBeacons(null); setAuto(false);
   setSound([40], 'story'); stripes.forEach(s => s.ghostFx = false); rebuildLabels();
-  say('You just saved me from a ghost! Thanks.', []);
-  card('end', 'Why computers mishear guitar', `
-    1. One string makes <b>several notes at once</b>. Your ear hears one; a computer hears them all.<br>
-    2. One of those pieces lands on a <b>different note</b> (the B), so a simple listener writes it down.<br>
-    3. A real note always brings <b>its own pieces</b>. A ghost comes alone. That's how you catch it.<br><br>
-    That's what Guitar Buddy does: it listens with just your laptop mic, and checks a note's partners before it believes it.`,
-    [{ label: 'Play again', primary: true, go: () => location.reload() }]);
+  say('You saved me from a ghost! 🎉', [{ label: 'Thanks!', primary: true, go: hush }]);
+  card('end', '🎉 Lesson complete', `
+    • One string plays <b>several notes</b> at once.<br>
+    • One of them (the B) <b>tricks</b> computers.<br>
+    • Real notes bring their pieces. <b>Ghosts come alone.</b>`,
+    [{ label: 'Play again', go: () => location.reload() }], '#1fae5b',
+    'Those extra notes are called overtones. Guitar Buddy listens with just your laptop mic, and checks a note\'s pieces before it believes it, so it doesn\'t write down ghosts.');
+  updateRoadmap();
+}
+
+// ---------- roadmap ----------
+const ORDER = ['find', 'asked', 'landscape', 'pieces-go', 'pieces-show', 'pad7', 'pad12', 'sort', 'partners', 'game1', 'game2', 'finale'];
+const STOPS = [['The mystery note', 'find'], ['Where it comes from', 'pieces-go'], ['Prove it', 'pad7'], ['Which notes trick the bot', 'sort'], ['Spot the fake', 'partners'], ['Catch the ghosts', 'game1']];
+const roadEl = document.getElementById('road');
+function showRoadmap() { roadEl.hidden = false; updateRoadmap(); }
+function updateRoadmap() {
+  if (roadEl.hidden) return;
+  const cur = ORDER.indexOf(phase);
+  roadEl.innerHTML = '<div class="rt">Your path</div>' + STOPS.map(([t, p], i) => {
+    const a = ORDER.indexOf(p), b = i + 1 < STOPS.length ? ORDER.indexOf(STOPS[i + 1][1]) : ORDER.indexOf('finale');
+    const st = cur >= b ? 'done' : cur >= a ? 'now' : '';
+    return `<div class="rs ${st}"><span>${st === 'done' ? '✓' : i + 1}</span>${t}</div>`;
+  }).join('');
 }
 
 // called every frame
 function storyTick() {
+  if (phase !== storyTick.ph) { storyTick.ph = phase; updateRoadmap(); }
   piecesTick();
   PADS.forEach(p => { p.disc.material.opacity = .55 + .35 * Math.abs(Math.sin(time * 3)); });
   if (rise < 1) return;
@@ -714,8 +767,8 @@ function storyTick() {
   const beaconPhase = phase === 'partners' || phase === 'game1' || phase === 'game2';
   showBeacons(beaconPhase ? st : null);
   if (phase === 'pieces-show') return;
-  if (k !== storyTick.lastK) { storyTick.lastK = k; if (st && phase !== 'pieces-show') hush(); }
-  if (!st) { if (phase !== 'finale') card(null); return; }
+  if (phase === 'finale') return;
+  if (!st) { card(null); return; }
   if (phase === 'landscape' || phase === 'pieces-go' || phase === 'pad7' || phase === 'pad12') {
     const [t, p] = LAND_CARDS[st.n] || ['', ''];
     const opts = st.m === 59 && phase === 'landscape' ? [{ label: 'Why is it here?', primary: true, go: () => { answers.push({ q: 'found-ghost', t: Date.now() }); goPhase('pieces-go'); } }] : [];
@@ -723,6 +776,70 @@ function storyTick() {
   } else if (phase === 'sort') sortCard(st, k);
   else if (phase === 'partners') partnersCard(st, k);
   else if (phase === 'game1' || phase === 'game2') gameCard(st, k);
+}
+
+// ---------- auto-play: the character plays itself; any move key takes over ----------
+const auto = { on: false, target: null, vE: false, running: false, blocked: 0 };
+const autoEl = document.getElementById('autopill');
+function setAuto(on) {
+  auto.on = on; if (!on) { auto.target = null; auto.vE = false; }
+  autoEl.innerHTML = on ? '▶ Auto-play · press <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to take over' : 'You\'re in control · <kbd>P</kbd> auto-play';
+  autoEl.classList.toggle('on', on);
+  if (on) director();
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const readTime = el => Math.max(1400, Math.min(5000, el.textContent.length * 38));
+async function walkTo(x, z, near = .45) {
+  auto.target = { x, z, near };
+  const t0 = performance.now();
+  while (auto.on && auto.target && performance.now() - t0 < 30000) {
+    if (Math.hypot(me.x - x, me.z - z) < near) break;
+    await sleep(60);
+  }
+  auto.target = null;
+}
+async function climbTo(x, z) {
+  if (me.y < .9) await walkTo(x, x > 7 ? 3.4 : Math.max(z + 6.8, 7.4), .8);
+  if (auto.on) await walkTo(x, z, .35);
+}
+async function autoPluck() { auto.vE = true; await sleep(750); auto.vE = false; await sleep(400); }
+async function pressIn(el, pick) {
+  await sleep(readTime(el)); if (!auto.on) return;
+  const bs = [...el.querySelectorAll('button:not([data-more])')]; const b = pick ? pick(bs) : (bs.find(b => b.classList.contains('primary')) || bs[0]);
+  if (b && el.contains(b)) b.click();
+}
+async function onStripe(m) { await walkTo(-14, ridgeZ(m), .5); await sleep(300); }
+async function autoStep() {
+  if (!ui.bubble.hidden) {
+    if (ui.bubble.querySelector('button:not([data-more])')) return pressIn(ui.bubble);
+    return sleep(400);
+  }
+  if (phase === 'find') { await climbTo(4, STRING_Z[0]); if (auto.on) await autoPluck(); return sleep(1500); }
+  if (phase === 'landscape') {
+    if (rise < 1) return sleep(300);
+    if (cardKey && String(cardKey).startsWith('land') && ui.card.querySelector('button.primary')) return pressIn(ui.card);
+    await onStripe(52); await sleep(900); await onStripe(59); return;
+  }
+  if (phase === 'pieces-go') { await climbTo(4, STRING_Z[0]); if (auto.on) await autoPluck(); return sleep(800); }
+  if (phase === 'pad7' || phase === 'pad12') { const p = PADS[phase === 'pad7' ? 0 : 1]; await climbTo(p.x, STRING_Z[0]); if (auto.on) await autoPluck(); return sleep(1200); }
+  if (phase === 'sort') {
+    const k = stripes.findIndex(s => !s.sorted); if (k < 0) return sleep(400);
+    await onStripe(stripes[k].m); if (!auto.on) return;
+    return pressIn(ui.card, bs => bs[stripes[k].m % 12 === 4 ? 0 : 1]).then(() => sleep(1600));
+  }
+  if (phase === 'partners') { await onStripe(40); await sleep(2600); if (auto.on) { await onStripe(59); await sleep(2600); } return; }
+  if (phase === 'game1' || phase === 'game2') {
+    const k = stripes.findIndex(s => !s.mark); if (k < 0) return sleep(400);
+    await onStripe(stripes[k].m); if (!auto.on) return;
+    const real = partnersOf(stripes[k].m).every(Boolean);
+    return pressIn(ui.card, bs => bs[real ? 0 : 1]);
+  }
+  return sleep(300);
+}
+async function director() {
+  if (auto.running) return; auto.running = true;
+  try { while (auto.on) { await autoStep(); await sleep(120); } }
+  finally { auto.running = false; auto.target = null; auto.vE = false; }
 }
 
 setSound([40], 'story');
@@ -763,7 +880,7 @@ const camTarget = new THREE.Vector3();
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now; time += dt;
   // movement relative to camera yaw
-  let fx = 0, fz = 0;
+  let fx = 0, fz = 0, wx = 0, wz = 0;
   if (started && !holding) {
     if (keys.KeyW) fz -= 1;
     if (keys.KeyS) fz += 1;
@@ -779,19 +896,28 @@ function frame(now) {
     camPitch = Math.max(.05, Math.min(1.3, camPitch + tilt * 1.2 * dt));
     camDist = Math.max(4, Math.min(30, camDist + zoom * 14 * dt));
   }
-  const moving = fx || fz;
-  if (moving) {
+  if (fx || fz) {
     const len = Math.hypot(fx, fz); fx /= len; fz /= len;
     const sn = Math.sin(camYaw), cs = Math.cos(camYaw);
     // camera looks toward -forward; forward vector = (-sin(yaw), -cos(yaw))
-    const wx = fx * cs + fz * sn, wz = -fx * sn + fz * cs;
-    const speed = (keys.ShiftLeft ? 11 : 7) * dt;
-    const nx = me.x + wx * speed, nz = me.z + wz * speed;
+    wx = fx * cs + fz * sn; wz = -fx * sn + fz * cs;
+  } else if (auto.on && auto.target && !holding) {
+    const dx = auto.target.x - me.x, dz = auto.target.z - me.z, d = Math.hypot(dx, dz);
+    if (d > auto.target.near * .6) { wx = dx / d; wz = dz / d; }
+  }
+  const moving = wx || wz;
+  if (moving) {
+    const speed = (keys.ShiftLeft || auto.on ? 9 : 7) * dt;
+    const nx = me.x + wx * speed, nz = me.z + wz * speed, ox = me.x, oz = me.z;
     const step = .6;
-    if (floorAt(nx, nz) <= me.y + step) { me.x = nx; me.z = nz; }
-    else if (floorAt(nx, me.z) <= me.y + step) me.x = nx;
-    else if (floorAt(me.x, nz) <= me.y + step) me.z = nz;
+    // only the guitar blocks you; the sound landscape is always walkable (you just ride up the stripes)
+    const ok = (x, z) => guitarTop(x, z) <= me.y + step;
+    if (ok(nx, nz)) { me.x = nx; me.z = nz; }
+    else if (ok(nx, me.z)) me.x = nx;
+    else if (ok(me.x, nz)) me.z = nz;
+    if (auto.on && me.x === ox && me.z === oz && me.onGround) { me.vy = 7.2; me.onGround = false; }   // autopilot hops onto the guitar
     me.yaw = Math.atan2(wx, wz); me.walk += dt * 11;
+    if (auto.on && !camFocus && !camSwing && !dragging) { let d = me.yaw + Math.PI - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw += d * Math.min(1, dt * 1.2); }
   } else me.walk *= .85;
   // gravity
   const fl = floorAt(me.x, me.z);
@@ -808,10 +934,11 @@ function frame(now) {
   // strings
   const ns = nearestString();
   if (ns !== near) { near = ns; }
-  if (near && !holding && keys.KeyE) startPull(near);
+  const eDown = keys.KeyE || auto.vE;
+  if (near && !holding && eDown) startPull(near);
   if (holding) {
     if (!near) { holding = false; strings.forEach(s => s.pull = 0); }
-    else if (keys.KeyE) { near.pull = Math.min(.6, near.pull + dt * .7); }
+    else if (eDown) { near.pull = Math.min(.6, near.pull + dt * .7); }
     else releasePull(near);
   }
   strings.forEach(st => {
@@ -875,14 +1002,16 @@ function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.asp
 addEventListener('resize', resize); resize();
 requestAnimationFrame(frame);
 
-function start() {
+function start(autoplay) {
   if (started) return;
   actx(); started = true; document.getElementById('intro').hidden = true; canvas.focus();
-  setTimeout(() => say('Hi! I\'m a listener. I write down every note I hear. Go pluck that giant guitar\'s <b>thickest</b> string for me?', [{ label: 'On it', primary: true, go: hush }]), 400);
+  autoEl.hidden = false; setAuto(!!autoplay);
+  setTimeout(() => say('Hi! I write down every note I hear. Go pluck the guitar\'s <b>thickest</b> string!', [{ label: 'On it', primary: true, go: hush }]), 400);
 }
-document.getElementById('startBtn').onclick = start;
+document.getElementById('startBtn').onclick = () => start(false);
+document.getElementById('autoBtn').onclick = () => start(true);
 // handy for testing
-window.__world = { me, strings, startPull, releasePull, get phase() { return phase; }, get stripes() { return stripes; }, raiseLandscape, answers, ridgeZ, PADS, goPhase: p => goPhase(p), setCam: (y, p, d) => { camYaw = y; camPitch = p; camDist = d; } };
+window.__world = { auto, setAuto, me, strings, startPull, releasePull, get phase() { return phase; }, get stripes() { return stripes; }, raiseLandscape, answers, ridgeZ, PADS, goPhase: p => goPhase(p), setCam: (y, p, d) => { camYaw = y; camPitch = p; camDist = d; } };
 </script>
 </body>
 </html>
