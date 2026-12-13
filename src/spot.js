@@ -17,9 +17,11 @@ import { midiToName } from './notes.js';
 export const SPOT_DEFAULTS = {
   pauseSec: 3.2,       // no new note for this long = the try is over (bars 26–27 have a 2-beat rest: 2.4 s at 50 bpm)
   sameNoteSec: 0.07,   // follower hit and detector note this close, same pitch = one pluck
-  maxUnheard: 0.25,    // more than this share of notes unheard = "didn't hear enough", ask again
   minHeard: 2,         // fewer heard notes than this is noodling, not a try
-  endPauseSec: 1.0,    // ...but if the last note of the bit was heard, this short a pause ends it
+  endPauseSec: 1.0,
+  farSemis: 6,         // heard pitches further than this from every note of the bit are not trusted
+                       // (on Aneesh's laptop mic, 2026-12-12: open strings ringing along, and the
+                       // detector's octave-low guesses, e.g. A3/A2/D3/E2 while he plays A4 G#4)    // ...but if the last note of the bit was heard, this short a pause ends it
 };
 
 /** The notes of bars from..to (inclusive) of a built song, with their beats (if the song has rhythm). */
@@ -29,6 +31,11 @@ export function passageFromSong(song, from, to = from) {
   const notes = idx.map((i, k) => ({ ...song.notes[i], index: k, songIndex: i, bar: song.bars[i] }));
   const beats = song.beatAt ? idx.map((i) => song.beatAt[i] - song.beatAt[idx[0]]) : null;
   return { from, to, notes, beats, bpm: song.bpm || null };
+}
+
+/** Could this pitch be you playing (a slip included), or is it too far from every note of the bit? */
+export function plausible(midi, notes, far = SPOT_DEFAULTS.farSemis) {
+  return notes.some((n) => Math.abs(n.midi - midi) <= far);
 }
 
 /** "e5" / "B7" for a note. */
@@ -41,7 +48,8 @@ export function fretName(n) { return `${'eBGDAE'[n.string - 1]}${n.fret}`; }
  * for A G# A G# A reads as "A instead of G#", not "G# unheard + an extra A".)
  * @returns {{verdicts:Array<{index, verdict:'right'|'wrong'|'unheard', heard?:number, time?:number}>, extras:Array}}
  */
-export function alignTry(expected, heard) {
+export function alignTry(expected, heardAll, far = SPOT_DEFAULTS.farSemis) {
+  const heard = heardAll.filter((h) => plausible(h.midi, expected, far));
   const n = expected.length, m = heard.length;
   const C = { wrong: 1, unheard: 1.1, extra: 1 };
   const D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
@@ -73,13 +81,21 @@ export function alignTry(expected, heard) {
     } else if (b === 'u') { verdicts[i - 1] = { index: i - 1, verdict: 'unheard' }; i--; }
     else { extras.unshift({ ...heard[j - 1], before: i < n && i > 0 ? i : null }); j--; }
   }
+  // Not sure enough to blame: a "wrong" note that sounds like the note just before or after it.
+  // On a real mic that is usually a missed pluck plus a doubled neighbour (A G# A heard as A A G#),
+  // not a slip. Call it unheard instead. (Costs: a real "A instead of G#" next to an A isn't named.)
+  for (const v of verdicts) {
+    if (v.verdict !== 'wrong') continue;
+    const near = [expected[v.index - 1], expected[v.index + 1]].filter(Boolean).map((e) => e.midi);
+    if (near.includes(v.heard)) { v.verdict = 'unheard'; v.doubt = v.heard; delete v.heard; }
+  }
   return { verdicts, extras };
 }
 
 /**
  * How a try went, from its verdicts.
- * good     every note right, apart from at most one unheard in 8 (mic leeway)
- * unsure   too many notes unheard to judge: ask again, blame nothing
+ * good     every note right, apart from at most one unheard in 6 (mic leeway; fast playing)
+ * unsure   nothing wrong, but too many notes unheard to judge: ask again, blame nothing
  * wrong    indexes of notes that were wrong (sure)
  * stray    extra notes in the middle of the bit that aren't a neighbour's pitch (a stray string),
  *          as {before: index of the note after it, midi}. A repeat of a neighbour's pitch is
@@ -92,9 +108,15 @@ export function judgeTry(verdicts, o = SPOT_DEFAULTS, extras = [], expected = nu
     && x.midi !== expected[x.before].midi && x.midi !== expected[x.before - 1].midi).map((x) => ({ before: x.before, midi: x.midi })) : [];
   const unheard = verdicts.filter((v) => v.verdict === 'unheard').map((v) => v.index);
   const right = n - wrong.length - unheard.length;
-  const unsure = !wrong.length && !stray.length && unheard.length > Math.max(1, Math.floor(o.maxUnheard * n));
-  const good = !wrong.length && !stray.length && unheard.length <= Math.floor(n / 8);
-  return { good, unsure, right, total: n, wrong, unheard, stray };
+  // no blame and at most 1 in 6 not caught = good; no blame but more not caught = can't tell
+  const good = !wrong.length && !stray.length && unheard.length <= Math.max(1, Math.floor(n / 6));
+  const unsure = !wrong.length && !stray.length && !good;
+  // stopped partway (3+ notes at the end not heard) or started partway: say so instead of "missed"
+  let last = n - 1; while (last >= 0 && verdicts[last].verdict === 'unheard') last--;
+  let first = 0; while (first < n && verdicts[first].verdict === 'unheard') first++;
+  const stoppedAt = !good && n - 1 - last >= 3 && last >= 0 ? last + 1 : null;
+  const startedAt = !good && first >= 3 && first < n ? first : null;
+  return { good, unsure, right, total: n, wrong, unheard, stray, stoppedAt, startedAt };
 }
 
 /**
@@ -137,9 +159,9 @@ export class SpotListener {
   /** Live position: how many notes of the bit you've got through (for the cursor). */
   get position() { return this.follower.index; }
 
-  /** Heard notes in time order: detector notes, plus follower hits the detector didn't hear. */
+  /** Heard notes in time order: detector notes (only plausible pitches), plus follower hits the detector didn't hear. */
   heard() {
-    const out = this.dets.map((d) => ({ midi: d.midi, time: d.time, from: 'det' }));
+    const out = this.dets.filter((d) => plausible(d.midi, this.notes, this.o.farSemis)).map((d) => ({ midi: d.midi, time: d.time, from: 'det' }));
     for (const h of this.hits) {
       if (!out.some((d) => d.midi === h.midi && Math.abs(d.time - h.time) <= this.o.sameNoteSec)) out.push({ midi: h.midi, time: h.time, from: 'follow' });
     }
