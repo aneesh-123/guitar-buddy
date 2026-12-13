@@ -10,7 +10,7 @@ import { renderNotes, rng, noise, mixInto } from '../test/synth.js';
 export const BARS_26_27 = [
   [1, 5, 69], [1, 4, 68], [1, 5, 69], [2, 7, 66], [1, 4, 68], [1, 5, 69],
   [1, 7, 71], [1, 5, 69], [1, 4, 68], [1, 5, 69], [1, 4, 68], [1, 5, 69],
-].map(([string, fret, midi], index) => ({ index, string, fret, midi, technique: 'pick', chord: null, name: '', bar: index < 9 ? 26 : 27 }));
+].map(([string, fret, midi], index) => ({ index, string, fret, midi, technique: 'pick', chord: null, name: '', bar: index < 9 ? 26 : 27, beat: [0, 0.25, 0.5, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.25, 4.5][index] }));
 export const BEATS_26_27 = [0, 0.25, 0.5, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.25, 4.5];
 
 /** Render one try. mistake: {kind:'wrong', at, midi} | {kind:'skip', at} | {kind:'extra', at, midi} */

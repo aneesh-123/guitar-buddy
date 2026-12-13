@@ -13,10 +13,22 @@ test('a clean try is good', () => {
   assert.ok(r.good); assert.deepEqual(r.wrong, []);
 });
 
+// heard at the song's rhythm (1 s per beat), leaving out some notes but keeping their time
+const keep = (drop) => BARS_26_27.map((n, i) => ({ midi: n.midi, time: n.beat })).filter((_, i) => !drop(i));
+const runH = (h) => { const a = alignTry(BARS_26_27, h); return { ...a, ...judgeTry(a.verdicts, undefined, a.extras, BARS_26_27) }; };
+
+test('a note skipped (its neighbours came too close together) is a slip; a missed one is not', () => {
+  const missed = runH(keep((i) => i === 4));
+  assert.ok(missed.good); assert.deepEqual(missed.skipped, []);
+  const h = keep((i) => i === 4); h.slice(4).forEach((x) => { x.time -= 0.25; }); // played on without it
+  const sk = runH(h);
+  assert.ok(!sk.good); assert.deepEqual(sk.skipped, [4]);
+});
+
 test('one note the mic missed is forgiven, many are "unsure" (never blamed)', () => {
-  const one = run(M.filter((_, i) => i !== 4));
+  const one = runH(keep((i) => i === 4));
   assert.ok(one.good); assert.deepEqual(one.unheard, [4]);
-  const many = run(M.filter((_, i) => i % 3));
+  const many = runH(keep((i) => !(i % 3)));
   assert.ok(!many.good && many.unsure); assert.deepEqual(many.wrong, []);
 });
 

@@ -9,11 +9,12 @@ const file = process.argv[2];
 if (!file) { console.error('usage: node tools/spot-replay.js <recording.wav>'); process.exit(1); }
 const { samples, sampleRate, labels } = decodeWav(readFileSync(file));
 if (!labels || !labels.notes) { console.error('no hearing-check labels in this WAV'); process.exit(1); }
-const notes = labels.notes.map((n, index) => ({ ...n, index, technique: 'pick', chord: null, name: '' }));
+const BEATS = { '26,27': [0, 0.25, 0.5, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.25, 4.5] }[labels.bars.join()]; // older recordings didn't store beats
+const notes = labels.notes.map((n, index) => ({ ...n, index, technique: 'pick', chord: null, name: '', beat: n.beat ?? (BEATS ? BEATS[index] : undefined) }));
 const l = new SpotListener({ sampleRate, notes });
 const now = [];
 for (let i = 0; i < samples.length; i += 128) { const t = l.process(samples.subarray(i, i + 128)); if (t) now.push(t); }
-const code = (t) => t.verdicts.map((v) => (v.verdict === 'right' ? '●' : v.verdict === 'wrong' ? '✕' : '○')).join('');
+const code = (t) => t.verdicts.map((v) => (v.verdict === 'right' ? '●' : v.verdict === 'wrong' ? '✕' : v.verdict === 'skipped' ? '_' : '○')).join('');
 console.log(`${labels.song} bars ${labels.bars.join('–')} · mic: ${labels.mic && labels.mic.label} · ${(samples.length / sampleRate).toFixed(0)} s`);
 console.log(`live: ${labels.tries.length} tries · replay now: ${now.length} tries`);
 for (const t of labels.tries) {

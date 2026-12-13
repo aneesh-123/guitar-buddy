@@ -146,13 +146,13 @@ export class SpotLesson {
     }
     // something slipped: name the first slip, gently
     this.good = 0;
-    const slipped = [...t.wrong.map((i) => r.start + i), ...t.stray.map((s) => r.start + s.before)];
+    const slipped = [...t.wrong.map((i) => r.start + i), ...(t.skipped || []).map((i) => r.start + i), ...t.stray.map((s) => r.start + s.before)];
     for (const i of [...this.slips.keys()]) if (!slipped.includes(i)) this.slips.delete(i);
     for (const i of slipped) this.slips.set(i, (this.slips.get(i) || 0) + 1);
     const first = Math.min(...slipped);
     const n = this.notes[first];
     const v = t.verdicts[first - r.start];
-    const what = v && v.verdict === 'wrong' ? `I heard ${heardAs(n, v.heard)}` : 'there was an extra note before it';
+    const what = v && v.verdict === 'wrong' ? `I heard ${heardAs(n, v.heard)}` : v && v.verdict === 'skipped' ? 'it got skipped' : 'there was an extra note before it';
     const tip = n.string !== (this.notes[first - 1] || n).string ? ` (${n.string === 2 ? 'B string' : `${'eBGDAE'[n.string - 1]} string`}, fret ${n.fret}, finger ${FINGER(n.fret, this.low)})` : ` (finger ${FINGER(n.fret, this.low)})`;
     if (!this.drill && (this.slips.get(first) || 0) >= this.o.slipsToDrill && r.end - r.start > 3) {
       this.drill = { start: Math.max(0, first - 1), end: Math.min(this.notes.length, first + 2), note: first };

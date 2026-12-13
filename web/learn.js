@@ -97,9 +97,11 @@ function say(text, mood = '') {
   const spoken = text.replace(/→/g, ' then ').replace(/\b([eBGDAE])(\d+)\b/g, (m, s, f) => `${s === 'e' ? 'high E' : s} ${f}`).replace(/🎉/g, '');
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(spoken); u.rate = 1.05;
-  speaking = true; u.onend = u.onerror = () => { speaking = false; listener && listener.reset(); };
+  speaking = true; u.onend = u.onerror = () => { speaking = false; };
   speechSynthesis.speak(u);
 }
+
+function hush() { speaking = false; if (window.speechSynthesis) speechSynthesis.cancel(); }
 
 // ---------- demo ----------
 let ctx = null, listener = null, demo = null, slow = false;
@@ -108,6 +110,7 @@ async function hear() {
   if (!ctx) ctx = new AudioContext({ latencyHint: 'interactive' });
   if (ctx.state === 'suspended') await ctx.resume();
   if (demo) demo.stop();
+  hush();
   const r = lesson.range, ns = notes.slice(r.start, r.end);
   const bpm = slow ? 40 : 60;
   const beats = passage.beats ? ns.map((_, k) => { const a = passage.beats[r.start + k], b = passage.beats[r.start + k + 1]; return k + 1 < ns.length ? Math.min(1, b - a) : 1; }) : null;
@@ -121,7 +124,11 @@ function step(s) {
   if (listener) listener.setNotes(rangeNotes());
   showRange(s.marks || []);
   say(s.say, s.mood || '');
-  if (s.demo && ctx && !speaking) setTimeout(() => { if (!speaking) hear(); }, 300);
+  // a new bit: Buddy plays it once it has finished talking (unless you've started playing)
+  if (s.demo && ctx) {
+    const wait = () => { if (speaking) return setTimeout(wait, 200); if (!listener || !listener.heard().length) hear(); };
+    setTimeout(wait, 300);
+  }
 }
 
 // ---------- mic ----------
@@ -139,8 +146,11 @@ async function start() {
   node.port.onmessage = (e) => {
     const x = e.data;
     for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
-    const muted = !!demo || speaking; // don't hear the demo or Buddy's voice as your playing
+    // the demo from the speakers isn't you. Buddy's voice is: guitar wins, so the mic stays on
+    // while it talks, and the first note you play shuts it up (the note detector ignores voices).
+    const muted = !!demo;
     const t = listener.process(x, muted);
+    if (speaking && listener.heard().length) hush();
     if (t) { lastPos = -1; step(lesson.tried(t)); return; }
     const pos = listener.position;
     if (!muted && pos !== lastPos && listener.heard().length) {
