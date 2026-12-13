@@ -20,9 +20,9 @@ test('one note the mic missed is forgiven, many are "unsure" (never blamed)', ()
   assert.ok(!many.good && many.unsure); assert.deepEqual(many.wrong, []);
 });
 
-test('a wrong pitch is named at its place, even next to the same note (A for G#)', () => {
-  const g = [...M]; g[10] = 69;
-  assert.deepEqual(run(g).wrong, [10]);
+test('a wrong pitch is named at its place; one that sounds like its neighbour is not blamed', () => {
+  const g = [...M]; g[10] = 69; // A for G# next to an A: on a real mic usually a doubled A, so not blamed
+  assert.deepEqual(run(g).wrong, []); assert.ok(run(g).unheard.includes(10));
   const b = [...M]; b[3] = 67;
   assert.deepEqual(run(b).wrong, [3]);
 });
@@ -35,6 +35,11 @@ test('a stray string in the middle counts; a doubled note and warm-up notes befo
   assert.ok(run(d).good);
   assert.ok(run([40, 45, ...M]).good);
   assert.ok(run([...M, 68, 66]).good); // kept playing into the next bit
+});
+
+test('far-off pitches (open strings ringing, octave-low guesses) are not trusted', () => {
+  const r = run([45, 69, 68, 57, 69, 66, 44, 68, 69, 71, 69, 68, 50, 69, 68, 69]);
+  assert.ok(r.good); assert.deepEqual(r.wrong, []);
 });
 
 test('simulated clean tries at 50 and 110 bpm are judged good; B7 a fret high is named', () => {
