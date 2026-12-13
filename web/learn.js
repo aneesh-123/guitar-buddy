@@ -3,7 +3,8 @@
 // Hearing: SpotListener (src/spot.js). Teaching: SpotLesson (src/spot-lesson.js).
 import { buildSong, decodeSong } from '../src/practice.js';
 import { SpotListener, passageFromSong } from '../src/spot.js';
-import { SpotLesson, heardAs } from '../src/spot-lesson.js';
+import { SpotLesson, heardAs, playText } from '../src/spot-lesson.js';
+import { Memory } from '../src/memorize.js';
 import { playNotes } from './playback.js';
 import { RHYTHMS } from './rhythms.js';
 
@@ -33,6 +34,10 @@ if (!passage) {
 }
 const notes = passage ? passage.notes : [];
 const lesson = passage ? new SpotLesson(passage) : null;
+// memorize mode (learn without looking): notes turn into ? as you get them right
+const memory = passage ? new Memory(notes.length) : null;
+let memo = false, wasAllHidden = false;
+if (lesson) lesson.gate = () => !memo || wasAllHidden;
 
 // ---------- drawing ----------
 const strings = [...new Set(notes.map((n) => n.string))].sort((a, b) => a - b);
@@ -71,8 +76,10 @@ function showRange(marks = []) {
   const r = lesson.range;
   boxes.forEach((b, i) => {
     const m = marks.find((x) => x.index === i);
-    b.className = 'note' + (i < r.start || i >= r.end ? ' off' : '') + (m ? ' ' + m.verdict : '');
+    const hide = memo && memory.hidden.has(i) && !m;
+    b.className = 'note' + (i < r.start || i >= r.end ? ' off' : '') + (m ? ' ' + m.verdict : '') + (hide ? ' hidden' : '');
     b.querySelector('.got')?.remove();
+    b.firstChild.textContent = hide ? '?' : notes[i].fret;
     if (m && m.verdict === 'wrong') { const s = document.createElement('span'); s.className = 'got'; s.textContent = `heard ${heardAs(notes[i], m.heard)}`; b.appendChild(s); }
   });
   // piece buttons
@@ -119,8 +126,16 @@ async function hear() {
     onEnd: () => { demo = null; boxes.forEach((b) => b.classList.remove('cur')); listener && listener.reset(); } });
 }
 
+function memoLine() {
+  if (!memo) { $('memoNote').textContent = ''; return; }
+  const r = lesson.range; const h = memory._in(r).length;
+  $('memoNote').textContent = `🧠 From memory: ${h} of ${r.end - r.start} notes hidden` + (h === r.end - r.start ? ' (all of them!)' : '');
+}
+
 function step(s) {
   if (!s) return;
+  if (memo) memory.enter(lesson.range);
+  memoLine();
   if (listener) listener.setNotes(rangeNotes());
   showRange(s.marks || []);
   say(s.say, s.mood || '');
@@ -129,6 +144,20 @@ function step(s) {
     const wait = () => { if (speaking) return setTimeout(wait, 200); if (!listener || !listener.heard().length) hear(); };
     setTimeout(wait, 300);
   }
+}
+
+/** A try: memory first (what was hidden during it, what to hide/show next), then the lesson. */
+function afterTry(t) {
+  const r = lesson.range;
+  wasAllHidden = memo && memory.allHidden(r);
+  const marks = t.verdicts.map((v) => ({ index: r.start + v.index, verdict: v.verdict }));
+  const mem = memo ? memory.tried(r, marks, t) : { revealed: [], hid: [] };
+  const s = lesson.tried(t);
+  if (memo && s.range === r && s.mood !== 'win') {
+    if (mem.revealed.length) s.say += ` Note ${mem.revealed[0] + 1} is back on screen: ${playText([notes[mem.revealed[0]]])}.`;
+    else if (mem.hid.length) s.say = s.say.replace(/ (Again|One more from memory)\.$/, '') + ` Hiding ${mem.hid.length > 1 ? 'two more notes' : 'another note'}.`;
+  }
+  return s;
 }
 
 // ---------- mic ----------
@@ -151,7 +180,7 @@ async function start() {
     const muted = !!demo;
     const t = listener.process(x, muted);
     if (speaking && listener.heard().length) hush();
-    if (t) { lastPos = -1; step(lesson.tried(t)); return; }
+    if (t) { lastPos = -1; step(afterTry(t)); return; }
     const pos = listener.position;
     if (!muted && pos !== lastPos && listener.heard().length) {
       const r = lesson.range;
@@ -173,3 +202,11 @@ $('start').onclick = start;
 $('hear').onclick = hear;
 $('slow').onclick = () => { slow = !slow; $('slow').textContent = slow ? '🐇 Normal speed' : '🐢 Slower'; hear(); };
 $('talk').onclick = () => setVoice(!voice);
+$('memo').onclick = () => {
+  memo = !memo;
+  $('memo').textContent = memo ? '👀 Show all notes' : '🧠 Learn without looking';
+  $('memo').classList.toggle('primary', !memo);
+  if (memo) memory.enter(lesson.range);
+  memoLine(); showRange();
+  say(memo ? 'Learn without looking. Notes turn into question marks as you get them right. Play it from memory.' : 'All notes back on screen.', '');
+};
