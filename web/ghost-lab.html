@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="A hands-on lesson: find the hidden notes in your guitar, learn the partner rule, and catch ghost notes like a note listener does.">
+<title>Ghost Notes Lab</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="Ghost Notes Lab: catch the note you never played">
+<meta property="og:description" content="A 10-minute hands-on lesson. Hear it, see it, then catch the ghosts yourself.">
+<meta property="og:url" content="https://aneesh-123.github.io/guitar-buddy/web/ghost-lab.html">
+<meta property="og:image" content="https://aneesh-123.github.io/guitar-buddy/web/ghost-notes-card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://aneesh-123.github.io/guitar-buddy/web/ghost-notes-card.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+:root {
+  --bg: #f3f5f9; --card: #ffffff; --fg: #141824; --muted: #5a6276; --line: #dde1ea; --grid: #eceff5;
+  --h1: #2f6fe0; --h2: #0f9488; --h3: #c98400; --h4: #7c4ddb; --h5: #d13f78;
+  --ok: #13804a; --bad: #b8322a; --okbg: #e6f4ec; --badbg: #fbeceb;
+  --display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #0f1218; --card: #171b24; --fg: #eaedf4; --muted: #9ba3b6; --line: #2a303e; --grid: #1f2430;
+  --h1: #7aa6ff; --h2: #4fd1c0; --h3: #ffc24a; --h4: #b49bff; --h5: #ff86b3;
+  --ok: #5ccf8e; --bad: #ff8b80; --okbg: #15301f; --badbg: #3a1c1a; color-scheme: dark; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16.5px/1.6 var(--body); }
+header.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--line); padding: 10px max(16px, env(safe-area-inset-left)); }
+header.top .in { max-width: 820px; margin: 0 auto; display: flex; gap: 14px; align-items: center; }
+header.top .brand { font: 800 16px/1 var(--display); white-space: nowrap; }
+.steps { display: flex; gap: 6px; flex: 1; min-width: 0; }
+.steps button { flex: 1; min-width: 0; height: 8px; padding: 0; border: 0; border-radius: 99px; background: var(--line); cursor: pointer; }
+.steps button.done { background: var(--ok); }
+.steps button[aria-current="true"] { background: var(--fg); }
+.count { font: 500 12px/1 var(--mono); color: var(--muted); white-space: nowrap; }
+main { padding: 24px max(16px, env(safe-area-inset-left)) 110px; }
+.step { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.kicker { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -.015em; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(32px, 6.5vw, 54px); line-height: 1.04; }
+h2 { font-size: clamp(26px, 4.4vw, 38px); line-height: 1.1; }
+h3 { font-size: 19px; }
+p { margin: 0; max-width: 64ch; }
+.big { font-size: 18.5px; }
+.muted { color: var(--muted); } .small { font-size: 14px; }
+b.c1 { color: var(--h1); } b.c2 { color: var(--h2); } b.c3 { color: var(--h3); } b.c4 { color: var(--h4); } b.c5 { color: var(--h5); }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+canvas { display: block; width: 100%; }
+button { font: 600 14px/1 var(--body); color: var(--fg); background: var(--card); border: 1px solid var(--line);
+  border-radius: 999px; padding: 10px 14px; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+button:hover { border-color: var(--muted); }
+button:focus-visible { outline: 2px solid var(--h1); outline-offset: 2px; }
+button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+button[aria-pressed="true"] { border-color: var(--fg); box-shadow: inset 0 0 0 1px var(--fg); }
+button .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--c, currentColor); }
+.chip[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+.do { border-left: 3px solid var(--h1); padding: 2px 0 2px 14px; }
+.do b:first-child { font-family: var(--display); color: var(--h1); }
+.try { border-left: 3px solid var(--h3); padding: 2px 0 2px 14px; }
+.try b:first-child { font-family: var(--display); }
+.goal { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.goal li { display: grid; grid-template-columns: 28px 1fr; gap: 8px; align-items: start; }
+.goal li span:first-child { font: 600 13px/28px var(--mono); color: var(--muted); }
+/* checks */
+.check { border: 1px dashed var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 10px; background: var(--card); }
+.check .q { font-weight: 600; }
+.check .opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.check .opts button.right { border-color: var(--ok); background: var(--okbg); }
+.check .opts button.wrong { border-color: var(--bad); background: var(--badbg); }
+.fb { font-size: 15px; }
+.fb.ok { color: var(--ok); } .fb.no { color: var(--bad); }
+.label { font: 500 11px/1.2 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+/* live picture */
+.livewrap { display: grid; gap: 10px; }
+.status { font: 500 12px/1.3 var(--mono); color: var(--muted); }
+/* pieces */
+.pieceRow { display: grid; grid-template-columns: 110px 1fr 70px; gap: 10px; align-items: center; font-size: 14px; }
+.pieceRow input { width: 100%; accent-color: var(--c); }
+.pieceRow b { color: var(--c); }
+.pieceRow .v { font: 500 12px var(--mono); color: var(--muted); text-align: right; }
+/* game */
+.game { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 14px; align-items: start; }
+@media (max-width: 640px) { .game { grid-template-columns: 1fr; } .pieceRow { grid-template-columns: 84px 1fr 56px; } }
+.rows { display: grid; gap: 6px; }
+.rowpick { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; justify-content: stretch; width: 100%; border-radius: 10px; text-align: left; }
+.rowpick .nm { font: 600 13.5px var(--mono); }
+.rowpick .tag { font: 500 11.5px var(--mono); color: var(--muted); }
+.rowpick[data-mark="real"] { border-color: var(--ok); background: var(--okbg); }
+.rowpick[data-mark="real"] .tag { color: var(--ok); }
+.rowpick.graded-right { box-shadow: inset 0 0 0 2px var(--ok); }
+.rowpick.graded-wrong { box-shadow: inset 0 0 0 2px var(--bad); }
+.score { font: 600 14px var(--mono); }
+/* cutoff */
+.cut { position: relative; height: 150px; margin: 8px 6px 0; }
+.cut .axis { position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: var(--line); }
+.cut .dotg, .cut .dotr { position: absolute; width: 16px; height: 16px; border-radius: 50%; transform: translate(-50%, -50%); }
+.cut .dotg { background: var(--h3); }
+.cut .dotr { background: var(--h1); }
+.cut .line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); transform: translateX(-1px); }
+.cut .line span { position: absolute; top: -2px; left: 6px; font: 600 11px var(--mono); white-space: nowrap; }
+.cut .lane { position: absolute; left: 0; font: 500 11px var(--mono); color: var(--muted); }
+input[type=range].cutter { width: 100%; accent-color: var(--fg); }
+.tally { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tally > div { border-radius: 10px; padding: 10px 12px; border: 1px solid var(--line); font-size: 14px; }
+.tally b { font: 700 20px var(--display); display: block; }
+/* footer nav */
+nav.bottom { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+  padding: 10px max(16px, env(safe-area-inset-left)) calc(10px + env(safe-area-inset-bottom)); z-index: 5; }
+nav.bottom .in { max-width: 820px; margin: 0 auto; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.done-card { text-align: center; padding: 22px; display: grid; gap: 10px; justify-items: center; }
+.done-card .big-score { font: 800 52px/1 var(--display); }
+a { color: var(--h1); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header class="top"><div class="in">
+  <span class="brand">Ghost Notes Lab</span>
+  <div class="steps" id="steps"></div>
+  <span class="count" id="count"></span>
+</div></header>
+
+<main id="main">
+
+<!-- 0: intro -->
+<section class="step" data-title="Start">
+  <div class="kicker">Guitar Buddy · hands-on lesson · about 10 minutes</div>
+  <h1>Catch the note you never played</h1>
+  <p class="big">When you play a low E, a note listener (like the one in Guitar Buddy) often writes down a B3 too. You never played it. That's a <b class="c3">ghost note</b>. In this lesson you'll hear where ghosts come from, then catch them yourself.</p>
+  <div class="panel">
+    <div class="label" style="margin-bottom:8px">By the end you'll be able to</div>
+    <ul class="goal">
+      <li><span>1</span><span>Find the hidden notes inside one guitar string, on your own guitar.</span></li>
+      <li><span>2</span><span>Explain why low E makes a B3 show up.</span></li>
+      <li><span>3</span><span>Use the <b>partner rule</b> to tell a real note from a ghost.</span></li>
+      <li><span>4</span><span>See why a listener still slips sometimes, and how it learns your guitar.</span></li>
+    </ul>
+  </div>
+  <p class="muted small">Every step has something to do and one quick question. Nothing is locked: skip around with the bar at the top. Headphones help, laptop speakers barely play the low E. Grab your guitar if it's nearby.</p>
+  <div class="row"><button class="primary" data-next>Start the lesson →</button></div>
+</section>
+
+<!-- 1: find the hidden notes -->
+<section class="step" data-title="Hear the hidden notes" hidden>
+  <div class="kicker">Step 1 of 5 · Hear it</div>
+  <h2>One string, five notes at once</h2>
+  <p class="big">This is a <b>sound picture</b>. Each row is one note, one fret apart, and time scrolls left. A row lights up when that note is in the sound. Play a low E and count the rows that light up.</p>
+  <div class="panel livewrap">
+    <canvas class="live" height="300"></canvas>
+    <div class="row">
+      <button class="primary" data-synth="E2"><span class="dot"></span>Play a low E</button>
+      <button data-mic>🎙 Use my guitar</button>
+      <span class="status" data-micstatus></span>
+    </div>
+  </div>
+  <p class="do"><b>With your guitar:</b> turn on the mic and pluck the open low E. You'll see the same stack of rows. Then lightly touch the low E right above the <b>7th fret</b> (don't press it down) and pluck. That chime is the hidden note on its own.</p>
+  <div class="check" data-check="s1">
+    <div class="q">You played only low E. Which lit row is a <i>different</i> note, the one that fools listeners most?</div>
+    <div class="opts">
+      <button data-a="E3">E3</button><button data-a="B3" data-right>B3</button><button data-a="C4">C4</button>
+    </div>
+    <div class="fb" data-fb
+      data-ok="Right. E3 and E4 are still E's, so they don't cause trouble. B3 is a different note, and it's bright, so a simple listener writes it down. (G#4 sneaks in too, but it's fainter.) The 7th-fret chime you can play is that B3."
+      data-no="Not quite. Look at the labels: E3 and E4 are still E notes. The bright one that isn't an E is B3, marked in yellow."></div>
+  </div>
+</section>
+
+<!-- 2: why — pieces -->
+<section class="step" data-title="Why it happens" hidden>
+  <div class="kicker">Step 2 of 5 · Why</div>
+  <h2>The string shakes in pieces</h2>
+  <p class="big">A plucked string swings as a whole, and at the same time in <b class="c2">halves</b>, <b class="c3">thirds</b>, <b class="c4">quarters</b> and <b class="c5">fifths</b>. Each smaller piece shakes faster, so it makes its own higher note. Low E shakes 82 times a second. Its thirds shake 3 × 82 = <b class="c3">247 times a second</b>, and 247 is exactly the note B3.</p>
+  <div class="panel livewrap">
+    <div class="rows" id="mixer"></div>
+    <canvas class="live" height="220"></canvas>
+    <div class="row">
+      <button class="primary" data-synth="mix"><span class="dot"></span>Pluck with this mix</button>
+      <button data-preset="10000">Whole string only</button>
+      <button data-preset="11111">Real guitar</button>
+      <button data-preset="00100">Thirds only (the ghost)</button>
+    </div>
+  </div>
+  <p class="do"><b>Do this:</b> pluck "Real guitar", then "Whole string only". Listen to what changes and what stays the same.</p>
+  <div class="check" data-check="s2">
+    <div class="q">When you turn off every piece except the whole string, what happens?</div>
+    <div class="opts">
+      <button data-a="up">The note goes higher</button>
+      <button data-a="same" data-right>Same note, but it sounds less like a guitar</button>
+      <button data-a="down">The note goes lower</button>
+    </div>
+    <div class="fb" data-fb
+      data-ok="Yes. The whole string sets the note. The pieces only colour it. That's why your ear hears one note, but the computer sees five rows."
+      data-no="Try both buttons again. The note name stays E; the pieces only change the colour of the sound, from guitar-ish to a plain beep."></div>
+  </div>
+</section>
+
+<!-- 3: partner rule -->
+<section class="step" data-title="The partner rule" hidden>
+  <div class="kicker">Step 3 of 5 · The trick</div>
+  <h2>A real note brings its partners</h2>
+  <p class="big">Here's how to catch a ghost. If a note was really played, its own pieces must be in the sound too. They always sit the same distance above it: <b class="c2">+12</b>, <b class="c3">+19</b>, <b class="c4">+24</b> and <b class="c5">+28</b> rows (frets). So to check any lit row, look up at those four spots. All lit means real. Mostly dark means it's just a piece of something lower.</p>
+  <div class="panel">
+    <div class="row" style="margin-bottom:10px" id="ladsel"></div>
+    <canvas id="ladder" height="330"></canvas>
+    <p id="ladverdict" style="margin-top:8px;font-weight:600"></p>
+  </div>
+  <p class="muted small">Why those numbers? Going up 12 frets doubles the speed (halves), 19 frets triples it (thirds), 24 is four times (quarters), 28 is five times (fifths). It works from any note. It's also why the 12th, 7th, 5th and 4th fret harmonics ring.</p>
+  <div class="check" data-check="s3">
+    <div class="q">Now use it on a new note. A2 (open A string) has a thirds piece 19 rows up. Which ghost would an A2 make?</div>
+    <div class="opts">
+      <button data-a="D4">D4</button><button data-a="E4" data-right>E4</button><button data-a="A3">A3</button>
+    </div>
+    <div class="fb" data-fb
+      data-ok="Exactly. A2 + 19 frets = E4. Open A makes a ghost E4, the same way open E makes a ghost B3. (A3 is its halves piece: still an A, so it's harmless.)"
+      data-no="Count 19 frets up from A2: 12 gets you to A3, 7 more is E4. So open A makes a ghost E4."></div>
+  </div>
+</section>
+
+<!-- 4: be the listener -->
+<section class="step" data-title="Be the listener" hidden>
+  <div class="kicker">Step 4 of 5 · Your turn</div>
+  <h2>Be the listener: catch the ghosts</h2>
+  <p class="big">Each round is a sound picture of something a guitarist played. Tap a lit row to <b>inspect</b> it (its partners show up on the picture), and mark the ones you think were <b>really played</b>. Then check.</p>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <span class="label" id="roundLabel"></span>
+      <button data-hear><span class="dot"></span>Hear it</button>
+    </div>
+    <div class="game">
+      <canvas id="gameCv" height="380"></canvas>
+      <div style="display:grid;gap:10px">
+        <div class="label">Lit rows, low to high</div>
+        <div class="rows" id="pickRows"></div>
+        <button class="primary" id="gradeBtn">Check my answer</button>
+        <div class="fb" id="gameFb"></div>
+        <button id="nextRound" hidden>Next round →</button>
+      </div>
+    </div>
+  </div>
+  <p class="score" id="gameScore"></p>
+</section>
+
+<!-- 5: why it still slips -->
+<section class="step" data-title="Why it still slips" hidden>
+  <div class="kicker">Step 5 of 5 · Real life</div>
+  <h2>Real guitars are messy, so the listener needs a cutoff</h2>
+  <p class="big">On a real guitar, low E's pieces are loud and some partners are faint, so the check isn't a clean yes or no. Basic Pitch gives each row a <b>score</b> from 0 to 1. Below, each dot is one take from a recording. <b class="c3">Yellow</b>: the B3 score when only low E was played (ghosts). <b class="c1">Blue</b>: the B3 score when a real B3 was played. Drag the cutoff. Anything to the right gets written down as "you played B3".</p>
+  <div class="panel">
+    <div class="cut" id="cut"></div>
+    <input type="range" class="cutter" id="cutter" min="0" max="100" value="30" aria-label="Cutoff">
+    <div class="tally" style="margin-top:10px">
+      <div id="tGhost"></div><div id="tReal"></div>
+    </div>
+  </div>
+  <p class="do"><b>Do this:</b> find the cutoff that catches every ghost without missing real B3s. Then think about the one blue dot hiding among the yellow ones.</p>
+  <div class="check" data-check="s5">
+    <div class="q">If the cutoff is set too low, what does the app do?</div>
+    <div class="opts">
+      <button data-a="miss">Misses notes you really played</button>
+      <button data-a="ghost" data-right>Writes down ghosts you never played</button>
+      <button data-a="none">Nothing changes</button>
+    </div>
+    <div class="fb" data-fb
+      data-ok="Right. Too low lets ghosts through, too high throws away real notes. Every guitar and room moves the dots, so Guitar Buddy learns the cutoff for each note from your own playing: B3 has to beat the score that low E alone gives it on your guitar."
+      data-no="Drag the line left and watch the yellow count. A low cutoff lets ghost B3s through, so the app writes down notes you never played."></div>
+  </div>
+</section>
+
+<!-- 6: recap -->
+<section class="step" data-title="Recap" hidden>
+  <div class="kicker">Wrap-up</div>
+  <h2>What you can do now</h2>
+  <div class="panel done-card">
+    <div class="label">Your checks</div>
+    <div class="big-score" id="finalScore"></div>
+    <p class="muted" id="finalNote"></p>
+  </div>
+  <ol class="goal" style="list-style:none">
+    <li><span>1</span><span>One plucked string makes several notes at once: the whole string plus its halves, thirds, quarters and fifths.</span></li>
+    <li><span>2</span><span>Low E's thirds piece is exactly B3, so a simple listener hears a ghost B3. Open A does the same with E4.</span></li>
+    <li><span>3</span><span><b>Partner rule:</b> a real note has its own partners lit at +12, +19, +24 and +28. A ghost doesn't.</span></li>
+    <li><span>4</span><span>Real guitars give scores, not yes or no, so the listener needs a cutoff, and the best one depends on your guitar.</span></li>
+  </ol>
+  <p class="try"><b>Take it to the guitar.</b> Play open A with the mic on in step 1 and find its ghost E4. Then touch above the 7th fret of the A string: that chime is the same E4.</p>
+  <div class="row">
+    <button data-go="4">Play the listener game again</button>
+    <a href="ghost-notes.html">The full slide explainer (how Basic Pitch stacks the picture) →</a>
+  </div>
+</section>
+
+</main>
+
+<nav class="bottom"><div class="in">
+  <button id="prev">← Back</button>
+  <span class="count" id="stepName"></span>
+  <button id="next" class="primary">Next →</button>
+</div></nav>
+
+<script>
+(() => {
+const NOTE = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const nn = m => NOTE[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+const hz = m => 440 * Math.pow(2, (m - 69) / 12);
+const GAPS = [12, 19, 24, 28];
+const PIECES = ['Whole', 'Halves', 'Thirds', 'Quarters', 'Fifths'];
+const AMPS = [1, .55, .42, .3, .24];
+const harm = root => [0, ...GAPS].map(g => root + g);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+
+let C = {};
+function readColors() {
+  const s = getComputedStyle(document.documentElement);
+  ['fg','muted','line','grid','card','h1','h2','h3','h4','h5','ok','bad','bg'].forEach(k => C[k] = s.getPropertyValue('--' + k).trim());
+  C.h = [C.h1, C.h2, C.h3, C.h4, C.h5];
+  C.mono = s.getPropertyValue('--mono');
+}
+readColors();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { readColors(); redraw(); });
+const alpha = (col, a) => col.startsWith('#') && col.length === 7 ? col + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16).padStart(2, '0') : col;
+function fit(cv) {
+  const r = devicePixelRatio || 1, w = cv.clientWidth, h = +(cv.dataset.h || (cv.dataset.h = cv.getAttribute('height')));
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); cv.style.height = h + 'px'; }
+  const ctx = cv.getContext('2d'); ctx.setTransform(r, 0, 0, r, 0, 0); return [ctx, w, h];
+}
+
+// ---------- audio ----------
+let ac, master, analyser, micSrc = null, micStream = null;
+function actx() {
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value = .25;
+    analyser = ac.createAnalyser(); analyser.fftSize = 16384; analyser.smoothingTimeConstant = .5;
+    master.connect(ac.destination); master.connect(analyser);
+  }
+  if (ac.state === 'suspended') ac.resume();
+  return ac;
+}
+// amps: array of 5 amplitudes for whole..fifths
+function pluck(root, amps = AMPS, dur = 2.8) {
+  const a = actx(), t = a.currentTime;
+  amps.forEach((amp, i) => {
+    if (amp <= 0.001) return;
+    const n = i + 1, o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine'; o.frequency.value = hz(root) * n;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(amp, t + .03);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur / Math.sqrt(n));
+    o.connect(g).connect(master); o.start(t); o.stop(t + dur + .1);
+  });
+}
+
+// ---------- live sound picture (shared by steps 1 and 2) ----------
+const LOW = 40, HIGH = 72, COLS = 160;
+const hist = []; // each column: Float32Array of row levels 0..1
+let micPeak = -60;
+function sampleColumn() {
+  const col = new Float32Array(HIGH - LOW + 1);
+  if (!analyser) return col;
+  const bins = new Float32Array(analyser.frequencyBinCount);
+  analyser.getFloatFrequencyData(bins);
+  const bw = ac.sampleRate / analyser.fftSize;
+  let top = -200;
+  for (let m = LOW; m <= HIGH; m++) {
+    const lo = Math.round(hz(m - .35) / bw), hi = Math.round(hz(m + .35) / bw);
+    let mx = -200; for (let k = lo; k <= hi; k++) if (bins[k] > mx) mx = bins[k];
+    col[m - LOW] = mx; if (mx > top) top = mx;
+  }
+  // with the mic, follow the loudest level so quiet rooms and loud amps both read well
+  let ref = -30;
+  if (micSrc) { micPeak = Math.max(top, micPeak - .25); ref = Math.max(-75, micPeak); }
+  // keep only rows that are louder than both neighbours: a low note's energy spills into the next row up and down
+  const out = new Float32Array(col.length);
+  for (let i = 0; i < col.length; i++) {
+    if ((i > 0 && col[i - 1] > col[i]) || (i < col.length - 1 && col[i + 1] > col[i])) continue;
+    out[i] = Math.max(0, Math.min(1, (col[i] - (ref - 36)) / 36)) ** 1.8;
+  }
+  return out;
+}
+const E_ROWS = harm(40);
+function drawLive(cv) {
+  const [ctx, w, h] = fit(cv); ctx.clearRect(0, 0, w, h);
+  const gut = w < 480 ? 74 : 118, top = 6, bot = h - 18, rows = HIGH - LOW + 1, rh = (bot - top) / rows;
+  const yOf = m => top + (HIGH - m) * rh, cw = (w - gut - 4) / COLS;
+  ctx.fillStyle = alpha(C.grid, .6);
+  for (let m = LOW; m <= HIGH; m++) if (E_ROWS.includes(m)) ctx.fillRect(gut, yOf(m), w - gut - 4, rh);
+  const x0 = w - 4 - hist.length * cw;
+  hist.forEach((col, c) => {
+    for (let i = 0; i < col.length; i++) {
+      const v = col[i]; if (v < .04) continue;
+      const m = LOW + i, k = E_ROWS.indexOf(m);
+      if (k < 0 && v < .25) continue;
+      ctx.fillStyle = alpha(k >= 0 ? C.h[k] : C.muted, .15 + .85 * v);
+      ctx.fillRect(x0 + c * cw, yOf(m) + .5, cw + .6, rh - 1);
+    }
+  });
+  ctx.font = '500 11px ' + C.mono; ctx.textBaseline = 'middle';
+  const lab = w < 480 ? ['E2','E3','B3','E4','G#4'] : ['E2 whole','E3 halves','B3 thirds','E4 quarters','G#4 fifths'];
+  E_ROWS.forEach((m, k) => { ctx.fillStyle = C.h[k]; ctx.fillText(lab[k], 4, yOf(m) + rh / 2); });
+  // also label the brightest non-E row right now (helps with mic / other notes)
+  const last = hist[hist.length - 1];
+  if (last && micSrc) {
+    let bi = -1, bv = .6; last.forEach((v, i) => { const m = LOW + i; if (v > bv && !E_ROWS.some(e => Math.abs(e - m) <= 1)) { bv = v; bi = i; } });
+    if (bi >= 0) { ctx.fillStyle = C.fg; ctx.fillText(nn(LOW + bi), 4, yOf(LOW + bi) + rh / 2); }
+  }
+  ctx.fillStyle = C.muted; ctx.textBaseline = 'alphabetic';
+  ctx.fillText('↑ higher', gut, h - 4); ctx.fillText('now', w - 30, h - 4);
+  // callout on B3 for step 1
+  if (cv.closest('[data-title="Hear the hidden notes"]')) {
+    const y = yOf(59); ctx.strokeStyle = C.h3; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
+    ctx.strokeRect(gut - 2, y - 2, w - gut - 2, rh + 4); ctx.setLineDash([]);
+  }
+}
+let liveTick = 0;
+function liveLoop() {
+  const vis = $$('.step:not([hidden]) canvas.live');
+  if (vis.length) {
+    if (analyser) { hist.push(sampleColumn()); if (hist.length > COLS) hist.shift(); }
+    vis.forEach(drawLive);
+  }
+  requestAnimationFrame(liveLoop);
+}
+
+async function toggleMic(btn) {
+  actx();
+  const st = $$('[data-micstatus]');
+  if (micSrc) {
+    micSrc.disconnect(); micStream.getTracks().forEach(t => t.stop()); micSrc = null; micStream = null;
+    $$('[data-mic]').forEach(b => b.textContent = '🎙 Use my guitar'); st.forEach(s => s.textContent = '');
+    return;
+  }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    micSrc = ac.createMediaStreamSource(micStream); micSrc.connect(analyser); micPeak = -60;
+    $$('[data-mic]').forEach(b => b.textContent = '■ Stop mic'); st.forEach(s => s.textContent = 'Listening. Pluck the open low E.');
+  } catch (e) {
+    st.forEach(s => s.textContent = 'Mic blocked. Use the play button, or allow the mic in your browser.');
+  }
+}
+$$('[data-mic]').forEach(b => b.onclick = () => toggleMic(b));
+
+// ---------- step 2 mixer ----------
+let mix = [...AMPS];
+const mixer = $('#mixer');
+PIECES.forEach((p, i) => {
+  const r = document.createElement('label'); r.className = 'pieceRow'; r.style.setProperty('--c', `var(--h${i + 1})`);
+  r.innerHTML = `<b>${p}</b><input type="range" min="0" max="100" value="${Math.round(AMPS[i] * 100)}" aria-label="${p} loudness"><span class="v">${nn(40 + [0, ...GAPS][i])} ${Math.round(82.41 * (i + 1))}</span>`;
+  r.querySelector('input').oninput = e => { mix[i] = e.target.value / 100; };
+  mixer.appendChild(r);
+});
+function setMix(code) {
+  mix = code.split('').map((c, i) => c === '1' ? (code === '00100' ? 1 : AMPS[i]) : 0);
+  mixer.querySelectorAll('input').forEach((inp, i) => inp.value = Math.round(mix[i] * 100));
+  pluck(40, mix);
+}
+$$('[data-preset]').forEach(b => b.onclick = () => setMix(b.dataset.preset));
+$$('[data-synth]').forEach(b => b.onclick = () => b.dataset.synth === 'mix' ? pluck(40, mix) : pluck(40));
+
+// ---------- checks ----------
+const results = {}; // id -> true/false (first answer)
+$$('[data-check]').forEach(box => {
+  const id = box.dataset.check, fb = box.querySelector('[data-fb]');
+  box.querySelectorAll('.opts button').forEach(b => b.onclick = () => {
+    const right = b.hasAttribute('data-right');
+    if (!(id in results)) results[id] = right;
+    box.querySelectorAll('.opts button').forEach(x => x.classList.remove('right', 'wrong'));
+    b.classList.add(right ? 'right' : 'wrong');
+    if (!right) box.querySelector('[data-right]').classList.add('right');
+    fb.className = 'fb ' + (right ? 'ok' : 'no'); fb.textContent = (right ? '✓ ' : '✗ ') + fb.dataset[right ? 'ok' : 'no'];
+    markDone();
+  });
+});
+
+// ---------- step 3 ladder ----------
+let ladPick = 59;
+const LTOP = 90, LBOT = 38;
+(function () {
+  const sel = $('#ladsel');
+  [[40, 'Check E2'], [52, 'Check E3'], [59, 'Check B3']].forEach(([m, t]) => {
+    const b = document.createElement('button'); b.textContent = t; b.dataset.m = m;
+    b.onclick = () => { ladPick = m; drawLadder(); }; sel.appendChild(b);
+  });
+})();
+// draw a picture with lit rows + optional partner ladder
+function drawPicture(cv, litMap, { top, bot, inspect = null, marks = {}, colorOf = () => C.fg }) {
+  const [ctx, w, h] = fit(cv); ctx.clearRect(0, 0, w, h);
+  const gut = 64, pad = 8, rows = top - bot + 1, rh = (h - pad * 2) / rows, colW = Math.min(150, (w - gut) * .42), x = gut;
+  const yOf = m => pad + (top - m) * rh;
+  ctx.strokeStyle = C.grid; ctx.lineWidth = 1;
+  for (let m = bot; m <= top + 1; m++) { ctx.beginPath(); ctx.moveTo(x, yOf(m - 1)); ctx.lineTo(x + colW, yOf(m - 1)); ctx.stroke(); }
+  ctx.strokeStyle = C.line; ctx.strokeRect(x, pad, colW, rows * rh);
+  ctx.font = '500 11px ' + C.mono; ctx.textBaseline = 'middle';
+  Object.keys(litMap).map(Number).forEach(m => {
+    if (m > top || m < bot) return;
+    ctx.fillStyle = colorOf(m); ctx.globalAlpha = .25 + .75 * litMap[m];
+    ctx.fillRect(x + 3, yOf(m) + 1, colW - 6, rh - 2); ctx.globalAlpha = 1;
+    ctx.fillStyle = marks[m] === 'real' ? C.ok : C.muted; ctx.textAlign = 'right';
+    ctx.fillText(nn(m), gut - 8, yOf(m) + rh / 2); ctx.textAlign = 'left';
+  });
+  if (inspect != null) {
+    ctx.strokeStyle = C.fg; ctx.lineWidth = 2; ctx.strokeRect(x - 1, yOf(inspect) - 1, colW + 2, rh + 2);
+    let hits = 0;
+    GAPS.forEach((g, k) => {
+      const t = inspect + g, on = t in litMap, xx = x + colW + 10 + k * 9, col = C.h[k + 1];
+      if (on) hits++;
+      const y0 = yOf(inspect) + rh / 2, y1 = yOf(Math.min(t, top + 1.5)) + rh / 2;
+      ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.setLineDash(on ? [] : [3, 3]);
+      ctx.beginPath(); ctx.moveTo(x + colW + 2, y0); ctx.lineTo(xx, y0); ctx.lineTo(xx, y1); ctx.lineTo(x + colW + 2, y1); ctx.stroke(); ctx.setLineDash([]);
+      if (t <= top) {
+        ctx.fillStyle = on ? C.ok : C.bad;
+        ctx.fillText(`+${g} ${nn(t)} ${on ? '✓' : '✗'}`, x + colW + 50, y1);
+      } else {
+        ctx.fillStyle = C.bad; ctx.fillText(`+${g} ✗ (above the picture: dark)`, x + colW + 50, pad + 6 + k * 13);
+      }
+    });
+    return hits;
+  }
+  return null;
+}
+function drawLadder() {
+  $$('#ladsel button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === ladPick));
+  const L = {}; harm(40).forEach((m, k) => L[m] = AMPS[k] / AMPS[0]);
+  const hits = drawPicture($('#ladder'), L, { top: LTOP, bot: LBOT, inspect: ladPick, colorOf: m => C.h[harm(40).indexOf(m)] });
+  $('#ladverdict').innerHTML = hits === 4
+    ? `<span style="color:var(--ok)">${nn(ladPick)}: all 4 partners lit. Really played.</span>`
+    : `<span style="color:var(--bad)">${nn(ladPick)}: only ${hits} of 4 partners lit. It's just a piece of the low E.</span>`
+      + (ladPick === 52 ? ' <span class="muted" style="font-weight:400">(Harmless here, since it\'s still an E.)</span>' : '');
+}
+
+// ---------- step 4 game ----------
+const ROUNDS = [
+  { name: 'Open low E', roots: [40], hint: 'Inspect B3 first.' },
+  { name: 'Low E and a B3 together', roots: [40, 59], hint: 'B3 is lit again. Is it a ghost this time?' },
+  { name: 'Open A', roots: [45], hint: 'Same idea, different string.' },
+  { name: 'A two-note chord', roots: [50, 57], hint: 'Some rows are shared by both notes. Check every one.' },
+];
+const GTOP = 92, GBOT = 38;
+let round = 0, inspect = null, marks = {}, graded = false, gameRight = 0, gamePlayed = 0;
+function roundLit(r) { const L = {}; r.roots.forEach(root => harm(root).forEach((m, k) => L[m] = Math.max(L[m] || 0, AMPS[k] / AMPS[0]))); return L; }
+function isReal(L, m) { return GAPS.every(g => (m + g) in L); }
+function startRound(i) {
+  round = i % ROUNDS.length; inspect = null; marks = {}; graded = false;
+  $('#gameFb').textContent = ''; $('#gameFb').className = 'fb'; $('#nextRound').hidden = true; $('#gradeBtn').hidden = false;
+  $('#roundLabel').textContent = `Round ${round + 1} of ${ROUNDS.length} · ${ROUNDS[round].hint}`;
+  renderPicks(); drawGame();
+}
+function renderPicks() {
+  const L = roundLit(ROUNDS[round]), box = $('#pickRows'); box.innerHTML = '';
+  Object.keys(L).map(Number).sort((a, b) => a - b).forEach(m => {
+    const b = document.createElement('button'); b.className = 'rowpick'; b.dataset.mark = marks[m] || '';
+    b.innerHTML = `<span class="nm">${nn(m)}</span><span class="tag">${marks[m] === 'real' ? 'really played ✓' : inspect === m ? 'tap again to mark' : 'tap to inspect'}</span>`;
+    if (graded) b.classList.add((marks[m] === 'real') === isReal(L, m) ? 'graded-right' : 'graded-wrong');
+    b.onclick = () => {
+      if (inspect === m && !graded) marks[m] = marks[m] === 'real' ? '' : 'real';
+      inspect = m; renderPicks(); drawGame();
+    };
+    box.appendChild(b);
+  });
+}
+function drawGame() {
+  const L = roundLit(ROUNDS[round]);
+  drawPicture($('#gameCv'), L, { top: GTOP, bot: GBOT, inspect, marks, colorOf: m => marks[m] === 'real' ? C.ok : C.h1 });
+}
+$('#gradeBtn').onclick = () => {
+  const L = roundLit(ROUNDS[round]), lit = Object.keys(L).map(Number);
+  const wrong = lit.filter(m => (marks[m] === 'real') !== isReal(L, m));
+  graded = true; gamePlayed++; if (!wrong.length) gameRight++;
+  const real = ROUNDS[round].roots.map(nn).join(' and ');
+  const fb = $('#gameFb');
+  if (!wrong.length) { fb.className = 'fb ok'; fb.textContent = `✓ Spot on. Really played: ${real}. Everything else is a piece of those.`; }
+  else {
+    fb.className = 'fb no';
+    const missed = wrong.filter(m => isReal(L, m)).map(nn), fooled = wrong.filter(m => !isReal(L, m)).map(nn);
+    fb.textContent = '✗ Really played: ' + real + '. '
+      + (fooled.length ? `${fooled.join(', ')} ${fooled.length > 1 ? 'are ghosts' : 'is a ghost'}: inspect it and you'll see dark partners. ` : '')
+      + (missed.length ? `${missed.join(', ')} had all 4 partners lit, so it was real.` : '');
+  }
+  $('#gradeBtn').hidden = true; $('#nextRound').hidden = false;
+  $('#nextRound').textContent = round === ROUNDS.length - 1 ? 'Play again from round 1' : 'Next round →';
+  $('#gameScore').textContent = `Rounds you got fully right: ${gameRight} of ${gamePlayed}`;
+  results.game = gameRight; results.gamePlayed = gamePlayed;
+  renderPicks(); drawGame(); markDone();
+};
+$('#nextRound').onclick = () => startRound(round + 1);
+$('[data-hear]').onclick = () => ROUNDS[round].roots.forEach(r => pluck(r));
+
+// ---------- step 5 cutoff ----------
+// made-up but realistic scores, shaped like what we saw on Aneesh's recording (ghost B3 ~0.3-0.5)
+const GHOST = [.22, .29, .33, .36, .38, .41, .43, .45, .47, .52];
+const REAL = [.49, .63, .68, .72, .76, .81, .84, .88, .91];
+function drawCut() {
+  const cut = $('#cutter').value / 100, box = $('#cut');
+  const lane = (y, label) => `<div class="axis" style="top:${y}%"></div><div class="lane" style="top:calc(${y}% - 20px)">${label}</div>`;
+  box.innerHTML = lane(30, 'only low E played → B3 score') + lane(78, 'real B3 played → B3 score')
+    + GHOST.map(v => `<div class="dotg" style="left:${v * 100}%;top:30%;opacity:${v >= cut ? 1 : .35}"></div>`).join('')
+    + REAL.map(v => `<div class="dotr" style="left:${v * 100}%;top:78%;opacity:${v >= cut ? 1 : .35}"></div>`).join('')
+    + `<div class="line" style="left:${cut * 100}%"><span>cutoff ${cut.toFixed(2)} → counts as B3</span></div>`;
+  const g = GHOST.filter(v => v >= cut).length, r = REAL.filter(v => v >= cut).length;
+  $('#tGhost').innerHTML = `<b style="color:${g ? 'var(--bad)' : 'var(--ok)'}">${g} of ${GHOST.length}</b>ghost B3s written down`;
+  $('#tReal').innerHTML = `<b style="color:${r === REAL.length ? 'var(--ok)' : 'var(--bad)'}">${r} of ${REAL.length}</b>real B3s caught`;
+}
+$('#cutter').oninput = drawCut;
+
+// ---------- nav ----------
+const steps = $$('.step'), bar = $('#steps');
+let cur = 0;
+const visited = new Set([0]);
+steps.forEach((s, i) => {
+  const b = document.createElement('button'); b.setAttribute('aria-label', 'Go to ' + s.dataset.title);
+  b.title = s.dataset.title; b.onclick = () => go(i); bar.appendChild(b);
+});
+function stepDone(i) {
+  const chk = steps[i].querySelector('[data-check]');
+  if (chk) return chk.dataset.check in results;
+  if (i === 4) return gamePlayed > 0;
+  return visited.has(i);
+}
+function markDone() { [...bar.children].forEach((b, i) => b.classList.toggle('done', stepDone(i) && i !== cur)); }
+function go(i) {
+  i = Math.max(0, Math.min(steps.length - 1, i)); cur = i; visited.add(i);
+  steps.forEach((s, k) => s.hidden = k !== i);
+  [...bar.children].forEach((b, k) => b.setAttribute('aria-current', k === i));
+  $('#count').textContent = `${i + 1} / ${steps.length}`; $('#stepName').textContent = steps[i].dataset.title;
+  $('#prev').disabled = i === 0; $('#next').disabled = i === steps.length - 1;
+  $('#next').textContent = i === steps.length - 2 ? 'Finish →' : 'Next →';
+  scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+  if (i === steps.length - 1) renderFinal();
+  markDone(); redraw();
+}
+function renderFinal() {
+  const ids = ['s1', 's2', 's3', 's5'];
+  const right = ids.filter(id => results[id]).length + (gamePlayed ? (gameRight >= Math.min(gamePlayed, ROUNDS.length) ? 1 : 0) : 0);
+  const total = ids.length + 1;
+  $('#finalScore').textContent = `${right} / ${total}`;
+  const skipped = ids.filter(id => !(id in results)).length + (gamePlayed ? 0 : 1);
+  $('#finalNote').textContent = (skipped ? `You skipped ${skipped} check${skipped > 1 ? 's' : ''}. ` : '')
+    + (right === total ? 'Every check right on the first try. You can explain ghost notes to anyone now.'
+      : 'Checks count your first answer. The listener game counts if every round you played was fully right.');
+}
+function redraw() { drawLadder(); drawGame(); drawCut(); $$('.step:not([hidden]) canvas.live').forEach(drawLive); }
+$('#prev').onclick = () => go(cur - 1);
+$('#next').onclick = () => go(cur + 1);
+$$('[data-next]').forEach(b => b.onclick = () => go(cur + 1));
+$$('[data-go]').forEach(b => b.onclick = () => { go(+b.dataset.go); startRound(0); gameRight = 0; gamePlayed = 0; $('#gameScore').textContent = ''; });
+addEventListener('keydown', e => {
+  if (e.target.closest('input,textarea')) return;
+  if (e.key === 'ArrowRight') go(cur + 1);
+  if (e.key === 'ArrowLeft') go(cur - 1);
+});
+addEventListener('resize', redraw);
+startRound(0); go(0);
+document.fonts && document.fonts.ready.then(redraw);
+requestAnimationFrame(liveLoop);
+})();
+</script>
+</body>
+</html>
