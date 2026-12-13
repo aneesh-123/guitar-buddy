@@ -36,7 +36,7 @@ button.primary kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
 .card h3 { margin: 0 0 4px; font: 800 20px/1.15 "Bricolage Grotesque", system-ui; }
 .card p { margin: 0; }
 .card .opts { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
-.autopill { position: fixed; left: 16px; bottom: 16px; background: rgba(255,255,255,.9); border-radius: 999px; padding: 8px 14px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,.1); pointer-events: none; }
+.autopill { position: fixed; left: 16px; bottom: 16px; background: #fff; border: 2px solid #1b1f2a; border-radius: 999px; padding: 10px 16px; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.15); cursor: pointer; }
 .autopill.on { background: #1b1f2a; color: #fff; }
 .autopill.on kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
 .road { position: fixed; right: 16px; top: 14px; background: rgba(255,255,255,.9); border-radius: 14px; padding: 10px 12px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,.1); pointer-events: none; min-width: 200px; }
@@ -63,7 +63,7 @@ button.more { font-size: 12px; padding: 5px 10px; margin-top: 8px; background: #
 <body>
 <canvas id="world"></canvas>
 <div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer with <kbd>1</kbd> <kbd>2</kbd> or <kbd>Enter</kbd> · <kbd>M</kbd> more · <kbd>P</kbd> auto-play</div>
-<div class="autopill" id="autopill" hidden></div>
+<button class="autopill" id="autopill" hidden></button>
 <div class="road" id="road" hidden></div>
 <div class="goal" id="goal">Go pluck the giant guitar's thickest string</div>
 <div class="prompt" id="prompt" hidden></div>
@@ -781,9 +781,10 @@ function storyTick() {
 // ---------- auto-play: the character plays itself; any move key takes over ----------
 const auto = { on: false, target: null, vE: false, running: false, blocked: 0 };
 const autoEl = document.getElementById('autopill');
+autoEl.onclick = () => { setAuto(!auto.on); autoEl.blur(); canvas.focus(); };
 function setAuto(on) {
   auto.on = on; if (!on) { auto.target = null; auto.vE = false; }
-  autoEl.innerHTML = on ? '▶ Auto-play · press <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to take over' : 'You\'re in control · <kbd>P</kbd> auto-play';
+  autoEl.innerHTML = on ? '⏸ Auto-playing · click or press <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to take over' : '▶ Auto-play <kbd>P</kbd>';
   autoEl.classList.toggle('on', on);
   if (on) director();
 }
