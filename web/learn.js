@@ -4,7 +4,7 @@
 import { buildSong, decodeSong } from '../src/practice.js';
 import { SpotListener, passageFromSong } from '../src/spot.js';
 import { SpotLesson, heardAs, playText } from '../src/spot-lesson.js';
-import { Memory } from '../src/memorize.js';
+import { Memory, MEMO_STYLES } from '../src/memorize.js';
 import { playNotes } from './playback.js';
 import { RHYTHMS } from './rhythms.js';
 
@@ -35,8 +35,9 @@ if (!passage) {
 const notes = passage ? passage.notes : [];
 const lesson = passage ? new SpotLesson(passage) : null;
 // memorize mode (learn without looking): notes turn into ? as you get them right
-const memory = passage ? new Memory(notes.length) : null;
-let memo = false, wasAllHidden = false;
+let memoStyle = MEMO_STYLES[localStorage.getItem('gb-memo-style')] ? localStorage.getItem('gb-memo-style') : 'gradual';
+let memory = passage ? new Memory(notes.length, memoStyle) : null;
+let memo = false, wasAllHidden = false, fading = [];
 if (lesson) lesson.gate = () => !memo || wasAllHidden;
 
 // ---------- drawing ----------
@@ -76,7 +77,7 @@ function showRange(marks = []) {
   const r = lesson.range;
   boxes.forEach((b, i) => {
     const m = marks.find((x) => x.index === i);
-    const hide = memo && memory.hidden.has(i) && !m;
+    const hide = memo && memory.hidden.has(i) && !m && !fading.includes(i);
     b.className = 'note' + (i < r.start || i >= r.end ? ' off' : '') + (m ? ' ' + m.verdict : '') + (hide ? ' hidden' : '');
     b.querySelector('.got')?.remove();
     b.firstChild.textContent = hide ? '?' : notes[i].fret;
@@ -126,10 +127,18 @@ async function hear() {
     onEnd: () => { demo = null; boxes.forEach((b) => b.classList.remove('cur')); listener && listener.reset(); } });
 }
 
+/** Newly hidden notes: fade out gently, then become ? (no sudden jumps) */
+function fadeOut() {
+  const list = fading; if (!list.length) return;
+  list.forEach((i) => boxes[i] && boxes[i].classList.add('fading'));
+  setTimeout(() => { fading = []; if (!listener || !listener.heard().length) showRange(); }, 1600);
+}
+
 function memoLine() {
   if (!memo) { $('memoNote').textContent = ''; return; }
   const r = lesson.range; const h = memory._in(r).length;
-  $('memoNote').textContent = `🧠 From memory: ${h} of ${r.end - r.start} notes hidden` + (h === r.end - r.start ? ' (all of them!)' : '');
+  $('memoNote').textContent = memory.warmingUp(r) ? '🧠 First, once with every note showing.'
+    : `🧠 From memory: ${h} of ${r.end - r.start} notes hidden` + (h === r.end - r.start ? ' (all of them!)' : '');
 }
 
 function step(s) {
@@ -138,6 +147,7 @@ function step(s) {
   memoLine();
   if (listener) listener.setNotes(rangeNotes());
   showRange(s.marks || []);
+  fadeOut();
   say(s.say, s.mood || '');
   // a new bit: Buddy plays it once it has finished talking (unless you've started playing)
   if (s.demo && ctx) {
@@ -154,8 +164,12 @@ function afterTry(t) {
   const mem = memo ? memory.tried(r, marks, t) : { revealed: [], hid: [] };
   const s = lesson.tried(t);
   if (memo && s.range === r && s.mood !== 'win') {
-    if (mem.revealed.length) s.say += ` Note ${mem.revealed[0] + 1} is back on screen: ${playText([notes[mem.revealed[0]]])}.`;
+    const nm = (i) => `note ${i + 1} (${playText([notes[i]])})`;
+    if (mem.revealed.length) s.say = s.say.replace(/ Again\.$/, '') + ` ${nm(mem.revealed[0]).replace(/^n/, 'N')} is back.`;
+    else if (memory.style === 'gradual' && mem.hid.length) s.say = (mem.warmedUp ? 'Good. ' : 'Nice. ') + (mem.hid.length > 1 ? `You’ve got ${nm(mem.hid[0])} and ${nm(mem.hid[1])}. Hiding them.` : `You’ve got ${nm(mem.hid[0])}. Hiding it.`);
+    else if (memory.style === 'gradual' && mem.warmedUp) s.say = 'Good. Keep going; I’ll hide notes once you’ve nailed them.';
     else if (mem.hid.length) s.say = s.say.replace(/ (Again|One more from memory)\.$/, '') + ` Hiding ${mem.hid.length > 1 ? 'two more notes' : 'another note'}.`;
+    fading = mem.hid;
   }
   return s;
 }
@@ -202,11 +216,18 @@ $('start').onclick = start;
 $('hear').onclick = hear;
 $('slow').onclick = () => { slow = !slow; $('slow').textContent = slow ? '🐇 Normal speed' : '🐢 Slower'; hear(); };
 $('talk').onclick = () => setVoice(!voice);
+$('memoStyle').value = memoStyle;
+$('memoStyle').onchange = () => {
+  memoStyle = $('memoStyle').value; localStorage.setItem('gb-memo-style', memoStyle);
+  const old = memory; memory = new Memory(notes.length, memoStyle); memory.score = old.score;
+  if (memo) memory.enter(lesson.range);
+  memoLine(); showRange();
+};
 $('memo').onclick = () => {
   memo = !memo;
   $('memo').textContent = memo ? '👀 Show all notes' : '🧠 Learn without looking';
   $('memo').classList.toggle('primary', !memo);
   if (memo) memory.enter(lesson.range);
   memoLine(); showRange();
-  say(memo ? 'Learn without looking. Notes turn into question marks as you get them right. Play it from memory.' : 'All notes back on screen.', '');
+  say(!memo ? 'All notes back on screen.' : memory.style === 'gradual' ? 'Learn without looking. First, play it once with all the notes.' : 'Learn without looking. Notes turn into question marks as you get them right.', '');
 };
