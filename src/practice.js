@@ -318,6 +318,14 @@ export function catchUp(heard, notes, index, { need = 3, ahead = 8 } = {}) {
   const h = heard.slice(-need);
   if (h.length < need) return -1;
   const fits = (n, m) => n && (n.midi === m || Math.abs(n.midi - m) === 12 || (n.chord && n.chord.includes(m)));
+  const runEndsAt = (k) => k - need >= 0 && h.every((m, j) => fits(notes[k - need + j], m));
+  // The mic's note and the follower's own check arrive in either order. Riffs repeat (2-4-5 2-4-5),
+  // so the same few notes also fit a little further on: never jump ahead because of that.
+  // Already explained by where the follower is (it just took the last note): stay.
+  if (runEndsAt(index)) return -1;
+  // The last note heard is the one it's waiting on: the follower is about to take it itself.
+  const waiting = notes[index];
+  if (waiting && fits(waiting, h[need - 1])) return runEndsAt(index + 1) ? index + 1 : -1;
   for (let k = index + 1; k <= Math.min(notes.length, index + ahead); k++) {
     if (k - need < 0) continue;
     let ok = true;
