@@ -36,7 +36,7 @@ const song = def ? buildSong(def.rhythm || !RHYTHMS[def.title] ? def : { ...def,
 const plan = song ? songPlan(song) : null;
 const progress = new SongProgress(def ? def.title : '', localStorage);
 const short = def ? def.title.split(' – ')[0] : '';
-$('title').textContent = def ? `Learn ${short}` : 'Learn the song';
+document.title = `Guitar Buddy · ${def ? `Learn ${short}` : 'Learn the song'}`;
 
 // ---------- state for the step being learned ----------
 let cur = null;        // plan step {id, from, to, kind, part}
@@ -93,6 +93,8 @@ function drawMap() {
   };
   for (const p of plan.parts) row(p.name, barsText(p.from, p.to), p.steps);
   if (plan.song) row('Whole song', 'every riff, in order', [plan.song]);
+  const all = plan.steps.length, got = plan.steps.filter((st) => progress.status(st.id)).length;
+  $('progText').textContent = got ? `${got} of ${all} steps learned` : `${all} small steps to learn`;
 }
 
 // ---------- the passage: one line per 2 bars, wrapping ----------
@@ -194,7 +196,7 @@ let ctx = null, listener = null, demo = null, slow = false;
 let reader = localStorage.getItem('gb-reader') === 'old' ? 'old' : 'new';
 let alongHeard = [], alongDirty = false, tryHeard = [];
 const cursor = new LiveCursor(null); // only moves the cursor when it's sure // notes heard in this play-along try (new reader)
-function readerLabel() { $('readerBtn').textContent = reader === 'new' ? 'Reader: new (finds you anywhere)' : 'Reader: old (note by note)'; }
+function readerLabel() { $('readerBtn').textContent = reader === 'new' ? 'New (finds you)' : 'Old (note by note)'; }
 function rangeNotes() { if (!lesson) return notes.map((n, k) => ({ ...n, index: k })); const r = lesson.range; return notes.slice(r.start, r.end).map((n, k) => ({ ...n, index: k })); }
 async function hear() {
   if (!lesson) return;
@@ -331,6 +333,7 @@ function load(st) {
   const along = st.kind === 'along';
   if (along) fromAlong = false;
   document.body.classList.toggle('along', along);
+  $('alongBtn').classList.toggle('on', along); $('learnBtn').classList.toggle('on', !along);
   $('backBtn').classList.toggle('show', fromAlong && !along);
   if (along) {
     lesson = null;
@@ -449,9 +452,11 @@ for (const s of songs()) {
   if (def && s.title === def.title) o.selected = true;
   $('songPick').appendChild(o);
 }
-$('songPick').onchange = () => { location.href = `${location.pathname}?song=${encodeURIComponent($('songPick').value)}`; };
+{ const o = document.createElement('option'); o.value = '__add'; o.textContent = '＋ Add a new tab…'; $('songPick').appendChild(o); }
+$('songPick').onchange = () => {
+  if ($('songPick').value === '__add') { $('songPick').value = def ? def.title : ''; openAdd(); return; }
+  location.href = `${location.pathname}?song=${encodeURIComponent($('songPick').value)}`; };
 function openAdd() { $('addCard').classList.add('show'); $('addTitle').focus(); }
-$('addBtn').onclick = () => ($('addCard').classList.contains('show') ? $('addCard').classList.remove('show') : openAdd());
 $('addCancel').onclick = () => $('addCard').classList.remove('show');
 $('addGo').onclick = () => {
   const title = $('addTitle').value.trim() || 'My song';
@@ -464,6 +469,15 @@ $('addGo').onclick = () => {
   } catch (e) { $('addErr').textContent = e.message; }
 };
 $('alongBtn').onclick = () => load(ALONG());
+// bit by bit: pick up where you left off, else the first step not learned yet
+$('learnBtn').onclick = () => { if (cur && cur.kind !== 'along') return; load(plan.steps.find((s) => s.id === progress.last) || progress.next(plan) || plan.steps[0]); };
+// the full chain of steps stays tucked away unless you open it
+function setMap(open) { $('mapMore').classList.toggle('show', open); $('mapToggle').textContent = open ? 'Hide steps ▴' : 'All steps ▾'; localStorage.setItem('gb-map-open', open ? '1' : ''); }
+setMap(!!localStorage.getItem('gb-map-open'));
+$('mapToggle').onclick = () => setMap(!$('mapMore').classList.contains('show'));
+// settings (voice, reader, hiding style, any bars, reset) live behind the gear
+$('gear').onclick = (e) => { e.stopPropagation(); $('settings').classList.toggle('show'); };
+document.addEventListener('click', (e) => { if (!$('settings').contains(e.target)) $('settings').classList.remove('show'); });
 readerLabel();
 $('readerBtn').onclick = () => { reader = reader === 'new' ? 'old' : 'new'; localStorage.setItem('gb-reader', reader); readerLabel(); if (listener) listener.reset(); say(reader === 'new' ? 'New reader: start anywhere, go back whenever you like.' : 'Old reader: note by note from the start.'); };
 $('backBtn').onclick = () => load(ALONG());
