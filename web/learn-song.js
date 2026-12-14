@@ -209,6 +209,15 @@ async function hear() {
     onEnd: () => { demo = null; boxes.forEach((b) => b.classList.remove('cur')); listener && listener.reset(); } });
 }
 /** Long bits wrap over several lines: keep the note being played in view (gently). */
+/** Play-along: keep the bar you're playing near the middle of the screen. Only moves when it has
+ *  drifted out of the middle band (so not on every note), and always smoothly. */
+function centre(i) {
+  const b = boxes[i]; if (!b) return;
+  const line = b.closest('.line') || b, r = line.getBoundingClientRect(), h = window.innerHeight;
+  const mid = r.top + r.height / 2;
+  if (mid > h * 0.3 && mid < h * 0.7) return;
+  window.scrollTo({ top: window.scrollY + mid - h / 2, behavior: 'smooth' });
+}
 function follow(i) { const b = boxes[i]; if (b && notes.length > 24) b.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 
 function fadeOut() {
@@ -399,7 +408,10 @@ async function start() {
         const i = live[live.length - 1];
         if (lastPos === -1) showRange();
         boxes.forEach((b, k) => b.classList.toggle('cur', k === i));
-        follow(i); lastPos = i;
+        // sure = this note follows on from the last one (not a one-note guess after a jump)
+        const sure = live.length >= 2 && i - live[live.length - 2] >= 1 && i - live[live.length - 2] <= 3;
+        if (sure) centre(i);
+        lastPos = i;
       }
       return;
     }
