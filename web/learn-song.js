@@ -9,6 +9,7 @@ import { SpotLesson, heardAs, playText } from '../src/spot-lesson.js';
 import { Memory, MEMO_STYLES } from '../src/memorize.js';
 import { songPlan, stepLabel, barsText, SongProgress, evenPieces } from '../src/song-plan.js';
 import { StruggleTracker } from '../src/struggle.js';
+import { jumpFollow, jumpVerdicts } from '../src/jump-follow.js';
 import { importTab } from '../src/import-tab.js';
 import { playNotes } from './playback.js';
 import { RHYTHMS } from './rhythms.js';
@@ -188,6 +189,11 @@ function hush() { speaking = false; if (window.speechSynthesis) speechSynthesis.
 
 // ---------- demo ----------
 let ctx = null, listener = null, demo = null, slow = false;
+// Play-along reader: 'new' = "where am I?" (finds you anywhere, follows you back; src/jump-follow.js),
+// 'old' = the note-by-note pointer. A switch so the two can be compared on real playing.
+let reader = localStorage.getItem('gb-reader') === 'old' ? 'old' : 'new';
+let alongHeard = [], alongDirty = false, tryHeard = []; // notes heard in this play-along try (new reader)
+function readerLabel() { $('readerBtn').textContent = reader === 'new' ? 'Reader: new (finds you anywhere)' : 'Reader: old (note by note)'; }
 function rangeNotes() { if (!lesson) return notes.map((n, k) => ({ ...n, index: k })); const r = lesson.range; return notes.slice(r.start, r.end).map((n, k) => ({ ...n, index: k })); }
 async function hear() {
   if (!lesson) return;
@@ -362,6 +368,15 @@ async function start() {
   if (ctx.state === 'suspended') await ctx.resume();
   await ctx.audioWorklet.addModule('mic-worklet.js');
   listener = new SpotListener({ sampleRate: ctx.sampleRate, notes: rangeNotes() });
+  { // the new reader listens to the same detector notes
+    const on = listener.det.onEvent, fresh = listener._fresh.bind(listener);
+    listener.det.onEvent = (ev) => {
+      on(ev);
+      if (ev.type === 'noteon') { alongHeard.push({ midi: ev.note.midi, time: ev.note.time, note: ev.note }); alongDirty = true; }
+      else if (ev.type === 'notecancel') { alongHeard = alongHeard.filter((h) => h.note !== ev.note); alongDirty = true; }
+    };
+    listener._fresh = () => { fresh(); tryHeard = alongHeard; alongHeard = []; alongDirty = false; };
+  }
   const node = new AudioWorkletNode(ctx, 'mic-tap');
   ctx.createMediaStreamSource(stream).connect(node);
   let peak = 0, lastPos = -1;
@@ -371,7 +386,23 @@ async function start() {
     const muted = !!demo;
     const t = listener.process(x, muted);
     if (speaking && listener.heard().length) hush();
-    if (t) { lastPos = -1; if (lesson) step(afterTry(t)); else alongTry(t); return; }
+    if (t) {
+      lastPos = -1;
+      if (lesson) step(afterTry(t));
+      else alongTry(reader === 'new' ? { ...t, ...jumpVerdicts(notes, tryHeard) } : t);
+      return;
+    }
+    if (!lesson && reader === 'new') {
+      if (!muted && alongDirty && alongHeard.length) {
+        alongDirty = false;
+        const live = jumpFollow(notes, alongHeard).live;
+        const i = live[live.length - 1];
+        if (lastPos === -1) showRange();
+        boxes.forEach((b, k) => b.classList.toggle('cur', k === i));
+        follow(i); lastPos = i;
+      }
+      return;
+    }
     const pos = listener.position;
     if (!muted && pos !== lastPos && listener.heard().length) {
       const r = lesson ? lesson.range : { start: 0, end: notes.length };
@@ -419,6 +450,8 @@ $('addGo').onclick = () => {
   } catch (e) { $('addErr').textContent = e.message; }
 };
 $('alongBtn').onclick = () => load(ALONG());
+readerLabel();
+$('readerBtn').onclick = () => { reader = reader === 'new' ? 'old' : 'new'; localStorage.setItem('gb-reader', reader); readerLabel(); if (listener) listener.reset(); say(reader === 'new' ? 'New reader: start anywhere, go back whenever you like.' : 'Old reader: note by note from the start.'); };
 $('backBtn').onclick = () => load(ALONG());
 $('offerYes').onclick = () => { const st = chunkFor(offerBar); tracker.dismiss(offerBar); hideOffer(); fromAlong = true; load(st); };
 $('offerNo').onclick = () => { tracker.dismiss(offerBar); hideOffer(); drawMap(); showRange(); say('Okay. Keep playing.'); };
