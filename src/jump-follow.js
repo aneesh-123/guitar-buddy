@@ -15,7 +15,8 @@ export function sameNotes(notes, a, b, ctx = 3) {
 }
 
 export const JUMP_DEFAULTS = { unheard: 0.8, wrong: 1.5, extra: 1.0, jump: 3.0, start: 0.5, maxGap: 3, slipSemis: 4,
-  backJump: 1.5, backWindow: 8 }; // going back a few notes to retry is common: cheaper than other jumps
+  backJump: 1.5, backWindow: 8,
+  near: null, nearBack: 12, nearAhead: 20, farStart: 1.5 }; // going back a few notes to retry is common: cheaper than other jumps
 
 /**
  * @param {Array<{midi:number, chord?:number[]}>} notes  the whole song
@@ -31,7 +32,9 @@ export function jumpFollow(notes, heard, o = {}) {
   // a pitch far from the note is never a slip there (an open string ringing, an octave-low guess)
   const emit = (i, m) => (notes[i].midi === m || (notes[i].chord || []).includes(m) ? 0 : Math.abs(notes[i].midi - m) > o.slipSemis ? Infinity : o.wrong);
   const same = (a, b) => sameNotes(notes, a, b);
-  let cost = new Float64Array(N).fill(o.start);
+  // where you were last (o.near): after a pause you usually carry on, or go back a little, from there
+  const startAt = (i) => (o.near == null ? o.start : i >= o.near - o.nearBack && i <= o.near + o.nearAhead ? 0 : o.start + o.farStart);
+  let cost = Float64Array.from({ length: N }, (_, i) => startAt(i));
   const back = [], live = [], margin = [];
   for (let j = 0; j < heard.length; j++) {
     const m = heard[j].midi, next = new Float64Array(N), from = new Int32Array(N), kind = new Array(N);
@@ -41,7 +44,7 @@ export function jumpFollow(notes, heard, o = {}) {
       for (let g = 1; g <= o.maxGap && i - g >= 0; g++) { const v = cost[i - g] + (g - 1) * o.unheard + emit(i, m); if (v < c) { c = v; f = i - g; k = 's'; } }
       const v = cost[best] + o.jump + emit(i, m); if (v < c) { c = v; f = best; k = 'j'; }
       for (let b = i; b <= i + o.backWindow && b < N; b++) { const w = cost[b] + o.backJump + emit(i, m); if (w < c) { c = w; f = b; k = 'j'; } }
-      if (j === 0) { const s = o.start + emit(i, m); if (s <= c) { c = s; f = -1; k = 'j'; } }
+      if (j === 0) { const s = startAt(i) + emit(i, m); if (s <= c) { c = s; f = -1; k = 'j'; } }
       next[i] = c; from[i] = f; kind[i] = k;
     }
     cost = next; back.push({ from, kind });
@@ -85,7 +88,7 @@ export function jumpVerdicts(notes, heard, o = {}) {
   return { verdicts: [...v.values()].sort((a, b) => a.index - b.index), stray: [], path };
 }
 
-export const CURSOR_DEFAULTS = { run: 2, margin: 1.0, stepMax: 6 }; // stepMax: the mic can miss a few notes, so playing on can look like a skip ahead
+export const CURSOR_DEFAULTS = { run: 3, margin: 1.5, firstMargin: 1.0, backMargin: 0.5, stepMax: 6, back: 12, ahead: 20 }; // far jumps: strict; playing on or going back a bar: quick // stepMax: the mic can miss a few notes, so playing on can look like a skip ahead
 
 /**
  * What the screen shows. Playing on (the next 1-3 notes from where it shows you) moves it at once.
@@ -111,11 +114,17 @@ export class LiveCursor {
       for (let k = 1; k <= 3; k++) if (sameNotes(this.notes, this.shown + k, i)) { this.shown += k; return { index: this.shown, moved: true, jumped: false }; }
       if (sameNotes(this.notes, this.shown, i)) return { index: this.shown, moved: false };
     }
+    // going back a little to retry, or on to the next bar after a pause: move once two notes agree (one odd note doesn't drag it back)
+    if (d != null && (d < 0 || d > M) && d >= -this.o.back && d <= this.o.ahead && n >= 2) {
+      const s = i - live[n - 2];
+      if (s >= 1 && s <= M && margin[n - 1] >= this.o.backMargin) { this.shown = i; return { index: i, moved: true, jumped: false }; }
+      return { index: this.shown, moved: false };
+    }
     if (d != null && d >= 1 && d <= M) { this.shown = i; return { index: i, moved: true, jumped: false }; }
     const k = this.o.run;
     if (n < k) return { index: this.shown, moved: false };
     for (let j = n - k + 1; j < n; j++) { const s = live[j] - live[j - 1]; if (s < 1 || s > M) return { index: this.shown, moved: false }; }
-    if (margin[n - 1] < this.o.margin) return { index: this.shown, moved: false };
+    if (margin[n - 1] < (this.shown == null ? this.o.firstMargin : this.o.margin)) return { index: this.shown, moved: false };
     this.shown = i; return { index: i, moved: true, jumped: true };
   }
 }
