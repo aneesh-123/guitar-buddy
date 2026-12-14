@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="version" content="202612140805">
+<meta name="version" content="202612140832">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guitar Buddy · Learn the song</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -135,25 +135,63 @@
   #addText { width:100%; min-height:220px; font:13px/1.35 var(--mono); padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--surface2); color:var(--fg); white-space:pre; }
   #addErr { font-size:13px; }
   #backBtn { display:none; } #backBtn.show { display:inline-block; }
-  #readerBtn { display:none; font-size:12.5px; } body.along #readerBtn { display:inline-block; }
   .note.trouble { background:var(--warnbg); color:var(--warn); border-color:var(--warn); border-style:dashed; }
   .pill.spot { box-shadow:0 0 0 2px var(--warn); }
-  body.along #hear, body.along #slow, body.along #memo, body.along #memoStyle { display:none; }
   #offer { position:fixed; right:24px; bottom:24px; max-width:330px; background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
     border-radius:14px; box-shadow:var(--shadow); padding:14px 16px; display:flex; flex-direction:column; gap:10px; font-size:15px; font-weight:500;
     opacity:0; transform:translateY(12px); pointer-events:none; transition:opacity .5s, transform .5s; z-index:9; }
   #offer.show { opacity:1; transform:none; pointer-events:auto; }
+
+  /* cleanup: one mode switch, a short map, settings tucked away, Buddy's line pinned at the bottom */
+  main { padding-bottom:150px; }
+  button.icon { padding:7px 10px; font-size:17px; }
+  button.link { border:none; background:none; color:var(--muted); padding:6px 4px; font-size:13px; }
+  button.link:hover { color:var(--fg); background:none; }
+  .pop { position:absolute; right:28px; top:58px; width:330px; background:var(--surface); border:1px solid var(--line); border-radius:14px;
+    box-shadow:var(--shadow); padding:10px 14px; display:none; flex-direction:column; z-index:20; }
+  .pop.show { display:flex; }
+  .pop label { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:13.5px; padding:9px 0; border-bottom:1px solid var(--line); }
+  .pop button, .pop select { padding:6px 10px; font:500 13px var(--sans); border-radius:9px; border:1px solid var(--line); background:var(--surface); color:var(--fg); }
+  .pop input { width:72px; font:500 13px var(--mono); padding:6px 8px; border-radius:8px; border:1px solid var(--line); background:var(--surface); color:var(--fg); }
+  .pop a { font-size:12.5px; padding-top:9px; }
+  .modes { display:inline-flex; background:var(--surface2); border-radius:12px; padding:3px; gap:2px; }
+  .modeTab { border:none; background:none; padding:8px 14px; font-weight:600; color:var(--muted); border-radius:9px; }
+  .modeTab:hover { background:none; color:var(--fg); }
+  .modeTab.on { background:var(--surface); color:var(--fg); box-shadow:0 1px 3px rgba(0,0,0,.12); }
+  #progText { font-size:13px; }
+  #order { margin-bottom:0; }
+  #mapMore { display:none; margin-top:14px; } #mapMore.show { display:block; }
+  #mapMore .legend { margin-bottom:6px; }
+  #dock { position:fixed; left:0; right:0; bottom:0; z-index:8; display:flex; align-items:center; gap:18px; padding:14px max(28px, calc((100vw - 924px) / 2));
+    background:color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter:blur(10px); border-top:1px solid var(--line); box-shadow:0 -6px 24px rgba(40,30,10,.06); }
+  #dock .say { flex:1; min-width:0; }
+  #dock #coach { font-size:19px; min-height:0; margin:0; }
+  #dock #fingers, #dock #memoNote { margin:2px 0 0; min-height:0; font-size:13px; }
+  #dock #memoNote:empty, #dock #fingers:empty { display:none; }
+  #dock .tools { margin:0; flex-wrap:nowrap; }
+  #offer { bottom:110px; }
+  body.along #hear, body.along #slow, body.along #memo { display:none; }
+  @media (max-width:640px) { #dock { flex-direction:column; align-items:stretch; } }
   @media (max-width:640px) { .prow { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
 <header>
-  <h1><span class="logo">🎸</span> Guitar Buddy <span class="sep">/</span> <span id="title">Learn the song</span></h1>
-  <select id="songPick" title="Song"></select>
-  <button id="addBtn">＋ Add a tab</button>
+  <h1><span class="logo">🎸</span> Guitar Buddy</h1>
+  <select id="songPick" title="Pick a song, or add your own tab"></select>
   <span class="grow"></span>
-  <span class="muted" style="font-size:13px">mic</span> <span id="meter"><span id="meterFill"></span></span>
+  <span id="meter" title="Mic level"><span id="meterFill"></span></span>
+  <button id="gear" class="icon" title="Settings" aria-label="Settings">⚙</button>
   <button id="start" class="primary">🎙 Start</button>
+  <div id="settings" class="pop">
+    <label>Buddy’s voice <button id="talk">🔈 Voice on</button></label>
+    <label>How play-along keeps its place <button id="readerBtn" title="Switch how play-along keeps its place, to compare"></button></label>
+    <label>Learn without looking
+      <select id="memoStyle" title="How notes get hidden"><option value="gradual">Gradual</option><option value="quick">Quick</option></select></label>
+    <label>Jump to any bars <span class="row"><input id="barsIn" placeholder="28-29"> <button id="barsGo">Go</button></span></label>
+    <label>Start the song over <button id="reset" title="Forget what's learned">Forget what’s learned</button></label>
+    <a href="learn.html" class="muted">Bars 26–27 page</a>
+  </div>
 </header>
 <main>
   <section class="card" id="addCard">
@@ -165,35 +203,40 @@
   </section>
   <section class="card" id="mapCard">
     <div class="maphead">
-      <h2>Song map</h2>
-      <span class="legend"><span><i class="lg-l"></i>learned</span><span><i class="lg-m"></i>from memory</span><span><i class="lg-n"></i>not yet</span></span>
-      <button id="alongBtn" class="primary">▶ Play what you know</button>
-      <span class="pickbars">Any bars <input id="barsIn" placeholder="28-29"> <button id="barsGo">Go</button> <button id="reset" title="Forget what's learned">Reset</button></span>
+      <div class="modes" role="tablist">
+        <button id="alongBtn" class="modeTab">▶ Play along</button>
+        <button id="learnBtn" class="modeTab">🎯 Learn it bit by bit</button>
+      </div>
+      <span id="progText" class="muted"></span>
+      <span class="grow"></span>
+      <button id="mapToggle" class="link">All steps ▾</button>
     </div>
     <div id="order"></div>
-    <div id="parts"></div>
+    <div id="mapMore">
+      <span class="legend"><span><i class="lg-l"></i>learned</span><span><i class="lg-m"></i>from memory</span><span><i class="lg-n"></i>not yet</span></span>
+      <div id="parts"></div>
+    </div>
   </section>
-  <section class="card">
-    <div id="stepHead"><span id="stepName"></span><span id="stepKind"></span><span class="grow"></span><button id="readerBtn" title="Switch how play-along keeps its place, to compare"></button> <button id="backBtn">← Back to play-along</button> <button id="nextBtn" class="primary">Next →</button></div>
+  <section class="card" id="lessonCard">
+    <div id="stepHead"><span id="stepName"></span><span id="stepKind"></span><span class="grow"></span><button id="backBtn">← Back to play-along</button> <button id="nextBtn" class="primary">Next →</button></div>
     <div id="pieces"></div>
     <div id="passage"><div id="lines"></div></div>
+  </section>
+</main>
+<footer id="dock">
+  <div class="say">
     <div id="coach">Press Start. Buddy teaches a few notes at a time.</div>
     <div id="fingers" class="muted"></div>
     <div id="memoNote"></div>
-    <div class="tools">
-      <button id="hear">🔊 Hear it</button>
-      <button id="slow">🐢 Slower</button>
-      <button id="talk">🔈 Voice on</button>
-      <button id="memo" class="primary">🧠 Learn without looking</button>
-      <select id="memoStyle" title="How notes get hidden" style="font:500 13px var(--sans); padding:7px 8px; border-radius:10px; border:1px solid var(--line); background:var(--surface); color:var(--fg)">
-        <option value="gradual">Gradual</option><option value="quick">Quick</option>
-      </select>
-      <a href="learn.html" class="muted" style="font-size:13px; align-self:center; margin-left:auto">Bars 26–27 page</a>
-    </div>
-  </section>
-</main>
+  </div>
+  <div class="tools">
+    <button id="hear">🔊 Hear it</button>
+    <button id="slow">🐢 Slower</button>
+    <button id="memo" class="primary">🧠 Learn without looking</button>
+  </div>
+</footer>
 <div id="offer"><div id="offerText"></div><div class="row"><button id="offerYes" class="primary">Yes, let’s</button><button id="offerNo">Not now</button></div></div>
-<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612140805","../src/compare.js":"../src/compare.js?v=202612140805","../src/detector.js":"../src/detector.js?v=202612140805","../src/fft.js":"../src/fft.js?v=202612140805","../src/follow.js":"../src/follow.js?v=202612140805","../src/import-tab.js":"../src/import-tab.js?v=202612140805","../src/index.js":"../src/index.js?v=202612140805","../src/jump-follow.js":"../src/jump-follow.js?v=202612140805","../src/lesson.js":"../src/lesson.js?v=202612140805","../src/memorize.js":"../src/memorize.js?v=202612140805","../src/notes.js":"../src/notes.js?v=202612140805","../src/practice.js":"../src/practice.js?v=202612140805","../src/rhythm.js":"../src/rhythm.js?v=202612140805","../src/riff.js":"../src/riff.js?v=202612140805","../src/sections.js":"../src/sections.js?v=202612140805","../src/song-plan.js":"../src/song-plan.js?v=202612140805","../src/spectral.js":"../src/spectral.js?v=202612140805","../src/spot-lesson.js":"../src/spot-lesson.js?v=202612140805","../src/spot.js":"../src/spot.js?v=202612140805","../src/struggle.js":"../src/struggle.js?v=202612140805","../src/tab.js":"../src/tab.js?v=202612140805","../src/teach.js":"../src/teach.js?v=202612140805","../src/tuning.js":"../src/tuning.js?v=202612140805","../src/videosync.js":"../src/videosync.js?v=202612140805","../src/wav.js":"../src/wav.js?v=202612140805","../src/yin.js":"../src/yin.js?v=202612140805","./app.js":"./app.js?v=202612140805","./basicpitch.js":"./basicpitch.js?v=202612140805","./brain.js":"./brain.js?v=202612140805","./builtin-songs.js":"./builtin-songs.js?v=202612140805","./ears.js":"./ears.js?v=202612140805","./follow.js":"./follow.js?v=202612140805","./fretboard.js":"./fretboard.js?v=202612140805","./learn-song.js":"./learn-song.js?v=202612140805","./learn.js":"./learn.js?v=202612140805","./lesson.js":"./lesson.js?v=202612140805","./play.js":"./play.js?v=202612140805","./playback.js":"./playback.js?v=202612140805","./practice.js":"./practice.js?v=202612140805","./quality-worklet.js":"./quality-worklet.js?v=202612140805","./rhythms.js":"./rhythms.js?v=202612140805","./secondear.js":"./secondear.js?v=202612140805","./single.js":"./single.js?v=202612140805","./songs.js":"./songs.js?v=202612140805","./spot.js":"./spot.js?v=202612140805","./train.js":"./train.js?v=202612140805","./tune.js":"./tune.js?v=202612140805","./video.js":"./video.js?v=202612140805","./voice.js":"./voice.js?v=202612140805","./whisper-worker.js":"./whisper-worker.js?v=202612140805"}}</script>
-<script type="module" src="learn-song.js?v=202612140805"></script>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612140832","../src/compare.js":"../src/compare.js?v=202612140832","../src/detector.js":"../src/detector.js?v=202612140832","../src/fft.js":"../src/fft.js?v=202612140832","../src/follow.js":"../src/follow.js?v=202612140832","../src/import-tab.js":"../src/import-tab.js?v=202612140832","../src/index.js":"../src/index.js?v=202612140832","../src/jump-follow.js":"../src/jump-follow.js?v=202612140832","../src/lesson.js":"../src/lesson.js?v=202612140832","../src/memorize.js":"../src/memorize.js?v=202612140832","../src/notes.js":"../src/notes.js?v=202612140832","../src/practice.js":"../src/practice.js?v=202612140832","../src/rhythm.js":"../src/rhythm.js?v=202612140832","../src/riff.js":"../src/riff.js?v=202612140832","../src/sections.js":"../src/sections.js?v=202612140832","../src/song-plan.js":"../src/song-plan.js?v=202612140832","../src/spectral.js":"../src/spectral.js?v=202612140832","../src/spot-lesson.js":"../src/spot-lesson.js?v=202612140832","../src/spot.js":"../src/spot.js?v=202612140832","../src/struggle.js":"../src/struggle.js?v=202612140832","../src/tab.js":"../src/tab.js?v=202612140832","../src/teach.js":"../src/teach.js?v=202612140832","../src/tuning.js":"../src/tuning.js?v=202612140832","../src/videosync.js":"../src/videosync.js?v=202612140832","../src/wav.js":"../src/wav.js?v=202612140832","../src/yin.js":"../src/yin.js?v=202612140832","./app.js":"./app.js?v=202612140832","./basicpitch.js":"./basicpitch.js?v=202612140832","./brain.js":"./brain.js?v=202612140832","./builtin-songs.js":"./builtin-songs.js?v=202612140832","./ears.js":"./ears.js?v=202612140832","./follow.js":"./follow.js?v=202612140832","./fretboard.js":"./fretboard.js?v=202612140832","./learn-song.js":"./learn-song.js?v=202612140832","./learn.js":"./learn.js?v=202612140832","./lesson.js":"./lesson.js?v=202612140832","./play.js":"./play.js?v=202612140832","./playback.js":"./playback.js?v=202612140832","./practice.js":"./practice.js?v=202612140832","./quality-worklet.js":"./quality-worklet.js?v=202612140832","./rhythms.js":"./rhythms.js?v=202612140832","./secondear.js":"./secondear.js?v=202612140832","./single.js":"./single.js?v=202612140832","./songs.js":"./songs.js?v=202612140832","./spot.js":"./spot.js?v=202612140832","./train.js":"./train.js?v=202612140832","./tune.js":"./tune.js?v=202612140832","./video.js":"./video.js?v=202612140832","./voice.js":"./voice.js?v=202612140832","./whisper-worker.js":"./whisper-worker.js?v=202612140832"}}</script>
+<script type="module" src="learn-song.js?v=202612140832"></script>
 </body>
 </html>
