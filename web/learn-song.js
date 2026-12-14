@@ -8,6 +8,7 @@ import { SpotListener, passageFromSong } from '../src/spot.js';
 import { SpotLesson, heardAs, playText } from '../src/spot-lesson.js';
 import { Memory, MEMO_STYLES } from '../src/memorize.js';
 import { songPlan, stepLabel, barsText, SongProgress } from '../src/song-plan.js';
+import { StruggleTracker } from '../src/struggle.js';
 import { playNotes } from './playback.js';
 import { RHYTHMS } from './rhythms.js';
 
@@ -36,13 +37,15 @@ $('title').textContent = def ? `Learn ${short}` : 'Learn the song';
 let cur = null;        // plan step {id, from, to, kind, part}
 let passage = null, notes = [], lesson = null, memory = null;
 let memo = false, wasAllHidden = false, fading = [], justWon = false;
+let tracker = null, fromAlong = false, offerBar = null; // play-along: trouble spots, and whether you came from it
 let memoStyle = MEMO_STYLES[localStorage.getItem('gb-memo-style')] ? localStorage.getItem('gb-memo-style') : 'gradual';
 
 function stepFor(from, to) {
   const id = from === to ? `${from}` : `${from}-${to}`;
   return plan.steps.find((s) => s.id === id) || { id, from, to, kind: 'custom', part: null };
 }
-const KIND = { new: 'New bit', join: 'Join them', part: 'Whole riff', song: 'Whole song, first time through (the rest repeats)', custom: 'Your pick' };
+const ALONG = () => ({ id: 'along', from: plan.song ? plan.song.from : plan.steps[0].from, to: plan.song ? plan.song.to : plan.steps[plan.steps.length - 1].to, kind: 'along', part: null });
+const KIND = { along: 'Play what you know. I’ll spot what trips you up.', new: 'New bit', join: 'Join them', part: 'Whole riff', song: 'Whole song, first time through (the rest repeats)', custom: 'Your pick' };
 
 // ---------- song map ----------
 function drawMap() {
@@ -72,7 +75,8 @@ function drawMap() {
       if (k) { const a = document.createElement('span'); a.className = 'arrow'; a.textContent = '›'; c.appendChild(a); }
       const b = document.createElement('button');
       const ss = progress.status(st.id);
-      b.className = `pill ${st.kind}` + (ss ? ' ' + ss : '') + (cur && cur.id === st.id ? ' here' : '');
+      const spot = tracker && (st.kind === 'new' || (st.kind === 'part' && st.from === st.to)) && tracker.trouble().some((x) => x >= st.from && x <= st.to);
+      b.className = `pill ${st.kind}` + (ss ? ' ' + ss : '') + (spot ? ' spot' : '') + (cur && cur.id === st.id ? ' here' : '');
       b.textContent = (ss === 'memory' ? '🧠 ' : ss ? '✓ ' : '') + stepLabel(st);
       b.title = barsText(st.from, st.to);
       b.onclick = () => load(st);
@@ -90,7 +94,7 @@ function draw() {
   const strings = [...new Set(notes.map((n) => n.string))].sort((a, b) => a - b);
   const lines = [];
   notes.forEach((n, i) => {
-    const key = Math.floor((n.bar - cur.from) / 2);
+    const key = cur.kind === 'along' ? n.bar : Math.floor((n.bar - cur.from) / 2); // play-along: one bar per line, packed
     if (!lines.length || lines[lines.length - 1].key !== key) lines.push({ key, idx: [] });
     lines[lines.length - 1].idx.push(i);
   });
@@ -105,7 +109,9 @@ function draw() {
       cols.push('46px'); place.push({ i, col: c++ });
     });
     const g = document.createElement('div'); g.className = 'strip'; g.style.gridTemplateColumns = cols.join(' ');
-    strings.forEach((s, r) => {
+    // play-along: only the strings this bar uses (keeps the whole song short)
+    const rows = cur.kind === 'along' ? strings.filter((x) => L.idx.some((i) => notes[i].string === x)) : strings;
+    rows.forEach((s, r) => {
       const nm = document.createElement('div'); nm.className = 'sname'; nm.textContent = 'eBGDAE'[s - 1]; nm.style.gridRow = r + 1; nm.style.gridColumn = 1;
       g.appendChild(nm);
       for (const p of place) {
@@ -118,14 +124,26 @@ function draw() {
     });
     for (const p of place) {
       if (p.bar) continue;
-      const d = document.createElement('div'); d.className = 'num'; d.textContent = p.i + 1; d.style.gridRow = strings.length + 1; d.style.gridColumn = p.col;
+      const d = document.createElement('div'); d.className = 'num'; d.textContent = p.i + 1; d.style.gridRow = rows.length + 1; d.style.gridColumn = p.col;
       g.appendChild(d);
     }
     line.append(bl, g); wrap.appendChild(line);
   }
 }
 
+function showAlong(marks = []) {
+  boxes.forEach((b, i) => {
+    const st = tracker.status(notes[i].bar);
+    const m = marks.find((x) => x.index === i);
+    b.className = 'note' + (st === 'trouble' ? ' trouble' : st === 'ok' ? ' right' : '') + (m && m.verdict === 'wrong' && st === 'trouble' ? ' wrong' : '');
+    b.querySelector('.got')?.remove();
+    b.firstChild.textContent = notes[i].fret;
+  });
+  $('pieces').innerHTML = '';
+}
+
 function showRange(marks = []) {
+  if (!lesson) return showAlong(marks);
   const r = lesson.range;
   boxes.forEach((b, i) => {
     const m = marks.find((x) => x.index === i);
@@ -164,8 +182,9 @@ function hush() { speaking = false; if (window.speechSynthesis) speechSynthesis.
 
 // ---------- demo ----------
 let ctx = null, listener = null, demo = null, slow = false;
-function rangeNotes() { const r = lesson.range; return notes.slice(r.start, r.end).map((n, k) => ({ ...n, index: k })); }
+function rangeNotes() { if (!lesson) return notes.map((n, k) => ({ ...n, index: k })); const r = lesson.range; return notes.slice(r.start, r.end).map((n, k) => ({ ...n, index: k })); }
 async function hear() {
+  if (!lesson) return;
   if (!ctx) ctx = new AudioContext({ latencyHint: 'interactive' });
   if (ctx.state === 'suspended') await ctx.resume();
   if (demo) demo.stop();
@@ -187,7 +206,7 @@ function fadeOut() {
 }
 
 function memoLine() {
-  if (!memo) { $('memoNote').textContent = ''; return; }
+  if (!memo || !lesson) { $('memoNote').textContent = ''; return; }
   const r = lesson.range; const h = memory._in(r).length;
   $('memoNote').textContent = memory.warmingUp(r) ? '🧠 First, once with every note showing.'
     : `🧠 From memory: ${h} of ${r.end - r.start} notes hidden` + (h === r.end - r.start ? ' (all of them!)' : '');
@@ -223,6 +242,7 @@ function afterTry(t) {
       const how = progress.status(cur.id) === 'memory' ? ' from memory' : '';
       s.say = `✓ ${stepLabel(cur)} learned${how}! 🎉` + (nx ? ` Next: ${stepLabel(nx)}.` : ' That’s the whole song.');
       showNext(nx);
+      if (fromAlong) s.say = `✓ ${stepLabel(cur)} learned${how}! 🎉 Back to playing along?`;
       drawMap();
     } else s.say = `You’ve got ${stepLabel(cur)}. Play it again, or go on.`;
     return s;
@@ -238,6 +258,30 @@ function afterTry(t) {
   return s;
 }
 
+/** A play-along try: colour the bars, and maybe gently offer one spot (only now, at a pause). */
+function alongTry(t) {
+  const r = tracker.tried(t);
+  showRange(t.verdicts.map((v) => ({ index: v.index, verdict: v.verdict })));
+  drawMap();
+  if (r.offer != null) return offer(r.offer);
+  if (!r.played.length) return say('Didn’t catch that. Keep going.', 'again');
+  say(r.slipped.length ? 'Keep going.' : 'Sounds good. Keep going.', r.slipped.length ? '' : 'good');
+}
+
+function chunkFor(bar) {
+  return plan.steps.find((s) => (s.kind === 'new' || s.kind === 'part') && bar >= s.from && bar <= s.to && s.to - s.from <= 2)
+    || plan.steps.find((s) => s.kind !== 'join' && s.kind !== 'song' && bar >= s.from && bar <= s.to) || stepFor(bar, bar);
+}
+
+function offer(bar) {
+  offerBar = bar;
+  const st = chunkFor(bar);
+  $('offerText').textContent = `${barsText(st.from, st.to).replace(/^b/, 'B')} tripped you up a couple of times. Work on ${st.from === st.to ? 'it' : 'them'}?`;
+  $('offer').classList.add('show');
+  say(`Want to work on ${barsText(st.from, st.to)}?`);
+}
+function hideOffer() { $('offer').classList.remove('show'); }
+
 function showNext(nx) {
   const b = $('nextBtn');
   b.classList.toggle('show', !!nx);
@@ -252,6 +296,24 @@ function load(st) {
   const p = passageFromSong(song, st.from, st.to);
   if (!p) { say(`This song has no ${barsText(st.from, st.to)}.`); return; }
   cur = st; passage = p; notes = p.notes; justWon = false;
+  hideOffer();
+  const along = st.kind === 'along';
+  if (along) fromAlong = false;
+  document.body.classList.toggle('along', along);
+  $('backBtn').classList.toggle('show', fromAlong && !along);
+  if (along) {
+    lesson = null;
+    if (!tracker || tracker.notes.length !== notes.length) tracker = new StruggleTracker(notes);
+    $('stepName').textContent = 'Play along';
+    $('stepKind').textContent = KIND.along;
+    showNext(null);
+    draw(); showRange(); drawMap();
+    $('fingers').textContent = '';
+    if (listener) { listener.setNotes(rangeNotes()); say('Play what you know, from anywhere. I’ll just listen.'); }
+    else say('Press Start, then play what you know, from anywhere. I’ll just listen.');
+    history.replaceState(null, '', `${location.pathname}?bars=along${qs.get('song') ? `&song=${encodeURIComponent(qs.get('song'))}` : ''}`);
+    return;
+  }
   lesson = new SpotLesson(passage);
   // joins, whole riffs and the whole song: you've learned the pieces, so it's one run
   if (st.kind === 'join' || st.kind === 'song' || (st.kind === 'part' && st.from !== st.to && notes.length > 14)) lesson.pieces = [{ start: 0, end: notes.length, kind: 'whole' }];
@@ -290,10 +352,10 @@ async function start() {
     const muted = !!demo;
     const t = listener.process(x, muted);
     if (speaking && listener.heard().length) hush();
-    if (t) { lastPos = -1; step(afterTry(t)); return; }
+    if (t) { lastPos = -1; if (lesson) step(afterTry(t)); else alongTry(t); return; }
     const pos = listener.position;
     if (!muted && pos !== lastPos && listener.heard().length) {
-      const r = lesson.range;
+      const r = lesson ? lesson.range : { start: 0, end: notes.length };
       if (lastPos === -1) showRange();
       boxes.forEach((b, i) => b.classList.toggle('cur', i === r.start + pos));
       follow(r.start + pos);
@@ -302,7 +364,7 @@ async function start() {
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
   $('start').textContent = '🎙 Listening'; $('start').disabled = true;
-  step(lesson.begin());
+  if (lesson) step(lesson.begin()); else say('Listening. Play what you know, from anywhere.');
 }
 
 // ---------- go ----------
@@ -311,11 +373,15 @@ if (!song || !plan || !plan.steps.length) {
   $('start').disabled = true; $('mapCard').style.display = 'none';
 } else {
   const want = (qs.get('bars') || '').match(/^(\d+)(?:-(\d+))?$/);
-  const first = want ? stepFor(+want[1], +(want[2] || want[1]))
-    : plan.steps.find((s) => s.id === progress.last) || progress.next(plan) || plan.steps[0];
+  // no bars asked for: play along to the whole song first (it finds what to work on)
+  const first = want ? stepFor(+want[1], +(want[2] || want[1])) : ALONG();
   load(first);
 }
 $('start').onclick = start;
+$('alongBtn').onclick = () => load(ALONG());
+$('backBtn').onclick = () => load(ALONG());
+$('offerYes').onclick = () => { const st = chunkFor(offerBar); tracker.dismiss(offerBar); hideOffer(); fromAlong = true; load(st); };
+$('offerNo').onclick = () => { tracker.dismiss(offerBar); hideOffer(); drawMap(); showRange(); say('Okay. Keep playing.'); };
 $('hear').onclick = hear;
 $('slow').onclick = () => { slow = !slow; $('slow').textContent = slow ? '🐇 Normal speed' : '🐢 Slower'; hear(); };
 $('talk').onclick = () => setVoice(!voice);
@@ -343,4 +409,4 @@ $('memo').onclick = () => {
   say(!memo ? 'All notes back on screen.' : memory.style === 'gradual' ? 'Learn without looking. First, play it once with all the notes.' : 'Learn without looking. Notes turn into question marks as you get them right.', '');
 };
 // for tests and demo recordings
-window.__learnSong = { plan, progress, load: (id) => load(plan.steps.find((s) => s.id === id)), get cur() { return cur; }, get lesson() { return lesson; }, afterTry, step };
+window.__learnSong = { plan, progress, alongTry, get tracker() { return tracker; }, load: (id) => load(plan.steps.find((s) => s.id === id)), get cur() { return cur; }, get lesson() { return lesson; }, afterTry, step };
