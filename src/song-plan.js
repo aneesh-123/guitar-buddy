@@ -10,6 +10,7 @@
 export const PLAN_DEFAULTS = {
   chunkBars: 2,   // bars per new chunk
   tinyBar: 3,     // a leftover last bar with fewer notes than this joins the chunk before it
+  maxNotes: 16,   // two bars with more notes than this are taught one bar at a time
 };
 
 const span = (from, to) => (from === to ? `${from}` : `${from}-${to}`);
@@ -31,7 +32,11 @@ export function songPlan(song, o = {}) {
     const count = (b) => song.bars.slice(sec.start, sec.end).filter((x) => x === b).length;
     // chunks of chunkBars bars; a tiny leftover bar joins the chunk before it
     const chunks = [];
-    for (let i = 0; i < barList.length; i += O.chunkBars) chunks.push(barList.slice(i, i + O.chunkBars));
+    for (let i = 0; i < barList.length;) {
+      let c = barList.slice(i, i + O.chunkBars);
+      if (c.length > 1 && c.reduce((t, b) => t + count(b), 0) > O.maxNotes) c = c.slice(0, 1);
+      chunks.push(c); i += c.length;
+    }
     const last = chunks[chunks.length - 1];
     if (chunks.length > 1 && last.length === 1 && count(last[0]) < O.tinyBar) chunks[chunks.length - 2].push(...chunks.pop());
     const from = barList[0], to = barList[barList.length - 1];
@@ -110,4 +115,21 @@ export class SongProgress {
     const st = this.status(whole.id);
     return { done, total, status: st || (done ? 'some' : null) };
   }
+}
+
+/**
+ * Learning pieces for a bit with no rhythm (imported tabs): phrases of about 4 notes, built up
+ * like the bars 26–27 lesson (A, B, A+B, C, B+C ... all of it).
+ */
+export function evenPieces(n, size = 4) {
+  if (n <= size + 1) return [{ start: 0, end: n, kind: 'whole' }];
+  const k = Math.ceil(n / size), phrases = [];
+  for (let j = 0; j < k; j++) phrases.push([Math.round((j * n) / k), Math.round(((j + 1) * n) / k)]);
+  const out = [];
+  phrases.forEach(([s, e], j) => {
+    out.push({ start: s, end: e, kind: 'new' });
+    if (j > 0) out.push({ start: phrases[j - 1][0], end: e, kind: 'join' });
+  });
+  out.push({ start: 0, end: n, kind: 'whole' });
+  return out;
 }
