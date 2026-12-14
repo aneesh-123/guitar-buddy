@@ -85,7 +85,7 @@ export function jumpVerdicts(notes, heard, o = {}) {
   return { verdicts: [...v.values()].sort((a, b) => a.index - b.index), stray: [], path };
 }
 
-export const CURSOR_DEFAULTS = { run: 3, margin: 1.0 };
+export const CURSOR_DEFAULTS = { run: 2, margin: 1.0, stepMax: 6 }; // stepMax: the mic can miss a few notes, so playing on can look like a skip ahead
 
 /**
  * What the screen shows. Playing on (the next 1-3 notes from where it shows you) moves it at once.
@@ -98,18 +98,23 @@ export class LiveCursor {
   reset() { this.shown = null; }
   /** @param {number[]} live  @param {number[]} margin  from jumpFollow; returns {index, moved, jumped} */
   update(live, margin) {
+    const r = this._update(live, margin);
+    r.guess = live.length ? live[live.length - 1] : null; // the best guess right now (shown faintly)
+    return r;
+  }
+  _update(live, margin) {
     const n = live.length; if (!n) return { index: this.shown, moved: false };
-    const i = live[n - 1], d = this.shown == null ? null : i - this.shown;
+    const i = live[n - 1], d = this.shown == null ? null : i - this.shown, M = this.o.stepMax;
     if (d === 0) return { index: i, moved: false };
     // the best guess is a repeat of the riff you're on: carry on here instead of hopping to the copy
-    if (d != null && this.notes && !(d >= 1 && d <= 3)) {
+    if (d != null && this.notes && !(d >= 1 && d <= M)) {
       for (let k = 1; k <= 3; k++) if (sameNotes(this.notes, this.shown + k, i)) { this.shown += k; return { index: this.shown, moved: true, jumped: false }; }
       if (sameNotes(this.notes, this.shown, i)) return { index: this.shown, moved: false };
     }
-    if (d != null && d >= 1 && d <= 3) { this.shown = i; return { index: i, moved: true, jumped: false }; }
+    if (d != null && d >= 1 && d <= M) { this.shown = i; return { index: i, moved: true, jumped: false }; }
     const k = this.o.run;
     if (n < k) return { index: this.shown, moved: false };
-    for (let j = n - k + 1; j < n; j++) { const s = live[j] - live[j - 1]; if (s < 1 || s > 3) return { index: this.shown, moved: false }; }
+    for (let j = n - k + 1; j < n; j++) { const s = live[j] - live[j - 1]; if (s < 1 || s > M) return { index: this.shown, moved: false }; }
     if (margin[n - 1] < this.o.margin) return { index: this.shown, moved: false };
     this.shown = i; return { index: i, moved: true, jumped: true };
   }

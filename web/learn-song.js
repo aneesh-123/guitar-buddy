@@ -413,10 +413,9 @@ async function start() {
         cursor.notes = notes;
         const c = cursor.update(live, margin), i = c.index;
         if (lastPos === -1) showRange();
-        if (c.moved) {
-          boxes.forEach((b, k) => b.classList.toggle('cur', k === i));
-          centre(i);
-        }
+        // faint outline right away on the best guess; solid (and scroll) once it's sure
+        boxes.forEach((b, k) => { b.classList.toggle('cur', k === i); b.classList.toggle('guess', k === c.guess && k !== i); });
+        if (c.moved) centre(i);
         lastPos = i;
       }
       return;
