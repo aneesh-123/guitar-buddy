@@ -129,47 +129,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
 }
 
-// ---------- prototype: "where am I?" as a search over the whole song (score following with jumps) ----------
-// Every heard note asks: which note of the song is this most likely to be? Playing on to the next
-// note is free, a note the mic missed costs a little, a slip costs a bit more, and jumping (starting
-// mid-song, going back to retry, skipping ahead) costs a fixed amount. The cheapest story wins.
-// Ideas from Nakamura et al., score following with errors and arbitrary repeats/skips.
-export const JUMP_DEFAULTS = { unheard: 0.8, wrong: 1.5, extra: 1.0, jump: 3.0, start: 0.5, maxGap: 3, slipSemis: 4 };
-
-export function jumpFollow(notes, heard, o = {}) {
-  o = { ...JUMP_DEFAULTS, ...o };
-  const N = notes.length;
-  // a pitch far from the note (an open string ringing, an octave-low guess) is never a slip: only an extra
-  const emit = (i, m) => (notes[i].midi === m || (notes[i].chord || []).includes(m) ? 0 : Math.abs(notes[i].midi - m) > o.slipSemis ? Infinity : o.wrong);
-  let cost = new Float64Array(N).fill(o.start);
-  const back = []; const live = [];
-  for (let j = 0; j < heard.length; j++) {
-    const m = heard[j].midi, next = new Float64Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), kind = new Array(N);
-    let best = 0; for (let i = 1; i < N; i++) if (cost[i] < cost[best]) best = i;
-    for (let i = 0; i < N; i++) {
-      // stay: this heard note is an extra (a ghost, a doubled pluck) — position doesn't move
-      let c = cost[i] + o.extra, f = i, k = 'x';
-      // step on 1..maxGap notes (gap-1 of them unheard)
-      for (let g = 1; g <= o.maxGap && i - g >= 0; g++) { const v = cost[i - g] + (g - 1) * o.unheard + emit(i, m); if (v < c) { c = v; f = i - g; k = 's'; } }
-      // jump from anywhere (start mid-song, go back and retry, skip ahead)
-      const v = cost[best] + o.jump + emit(i, m); if (v < c) { c = v; f = best; k = 'j'; }
-      if (j === 0) { const s = o.start + emit(i, m); if (s <= c) { c = s; f = -1; k = 'j'; } }
-      next[i] = c; from[i] = f; kind[i] = k;
-    }
-    cost = next; back.push({ from, kind });
-    let b = 0; for (let i = 1; i < N; i++) if (cost[i] < cost[b]) b = i;
-    live.push(b); // the live cursor: best guess right now, no hindsight
-  }
-  // hindsight: trace the cheapest story back
-  const path = new Array(heard.length);
-  let i = 0; for (let k = 1; k < N; k++) if (cost[k] < cost[i]) i = k;
-  for (let j = heard.length - 1; j >= 0; j--) {
-    const { from, kind } = back[j];
-    path[j] = { index: i, kind: kind[i], right: kind[i] !== 'x' && emit(i, heard[j].midi) === 0 };
-    i = kind[i] === 'x' ? i : from[i];
-  }
-  return { path, live };
-}
+export { jumpFollow, JUMP_DEFAULTS } from '../src/jump-follow.js';
 
 /** Same notes in the same place of a repeated part (e.g. Riff 4, first or second time) count as the same spot. */
 export function sameSpot(notes, a, b, ctx = 3) {
