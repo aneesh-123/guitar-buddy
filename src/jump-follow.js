@@ -7,6 +7,13 @@
 // Idea from Nakamura et al., score following for practice with errors, repeats and skips.
 // Pure logic (no DOM). Bench: tools/along-bench.js, tools/along-compare.js.
 
+/** Do spots a and b play the same notes around them (the same riff, repeated)? */
+export function sameNotes(notes, a, b, ctx = 3) {
+  if (a === b) return true;
+  for (let d = -ctx; d <= ctx; d++) { const x = notes[a + d], y = notes[b + d]; if (!x !== !y || (x && x.midi !== y.midi)) return false; }
+  return true;
+}
+
 export const JUMP_DEFAULTS = { unheard: 0.8, wrong: 1.5, extra: 1.0, jump: 3.0, start: 0.5, maxGap: 3, slipSemis: 4,
   backJump: 1.5, backWindow: 8 }; // going back a few notes to retry is common: cheaper than other jumps
 
@@ -20,11 +27,12 @@ export const JUMP_DEFAULTS = { unheard: 0.8, wrong: 1.5, extra: 1.0, jump: 3.0, 
 export function jumpFollow(notes, heard, o = {}) {
   o = { ...JUMP_DEFAULTS, ...o };
   const N = notes.length;
-  if (!N || !heard.length) return { path: [], live: [] };
+  if (!N || !heard.length) return { path: [], live: [], margin: [] };
   // a pitch far from the note is never a slip there (an open string ringing, an octave-low guess)
   const emit = (i, m) => (notes[i].midi === m || (notes[i].chord || []).includes(m) ? 0 : Math.abs(notes[i].midi - m) > o.slipSemis ? Infinity : o.wrong);
+  const same = (a, b) => sameNotes(notes, a, b);
   let cost = new Float64Array(N).fill(o.start);
-  const back = [], live = [];
+  const back = [], live = [], margin = [];
   for (let j = 0; j < heard.length; j++) {
     const m = heard[j].midi, next = new Float64Array(N), from = new Int32Array(N), kind = new Array(N);
     let best = 0; for (let i = 1; i < N; i++) if (cost[i] < cost[best]) best = i;
@@ -38,7 +46,11 @@ export function jumpFollow(notes, heard, o = {}) {
     }
     cost = next; back.push({ from, kind });
     let b = 0; for (let i = 1; i < N; i++) if (cost[i] < cost[b]) b = i;
-    live.push(b);
+    // how sure: the best spot vs the best spot elsewhere that plays different notes (a repeat of the
+    // same riff doesn't count against it: it looks and sounds the same)
+    let other = Infinity;
+    for (let i = 0; i < N; i++) if (Math.abs(i - b) > 4 && cost[i] < other && !same(i, b)) other = cost[i];
+    live.push(b); margin.push(other - cost[b]);
   }
   const path = new Array(heard.length);
   let i = 0; for (let k = 1; k < N; k++) if (cost[k] < cost[i]) i = k;
@@ -49,7 +61,7 @@ export function jumpFollow(notes, heard, o = {}) {
   }
   // the first real note's "jump" is just where you started
   const first = path.find((q) => q.kind !== 'x'); if (first) first.start = true;
-  return { path, live };
+  return { path, live, margin };
 }
 
 /**
@@ -71,4 +83,34 @@ export function jumpVerdicts(notes, heard, o = {}) {
     prev = q.index;
   }
   return { verdicts: [...v.values()].sort((a, b) => a.index - b.index), stray: [], path };
+}
+
+export const CURSOR_DEFAULTS = { run: 3, margin: 1.0 };
+
+/**
+ * What the screen shows. Playing on (the next 1-3 notes from where it shows you) moves it at once.
+ * Anywhere else (a jump) moves it only when the last few guesses agree, step by step, on a run
+ * ending there, and that spot clearly beats everywhere else. Otherwise it stays put.
+ */
+export class LiveCursor {
+  /** @param {Array} [notes] the song: lets it stay put when the best guess is the same riff repeated elsewhere */
+  constructor(notes = null, o = {}) { this.notes = notes; this.o = { ...CURSOR_DEFAULTS, ...o }; this.shown = null; }
+  reset() { this.shown = null; }
+  /** @param {number[]} live  @param {number[]} margin  from jumpFollow; returns {index, moved, jumped} */
+  update(live, margin) {
+    const n = live.length; if (!n) return { index: this.shown, moved: false };
+    const i = live[n - 1], d = this.shown == null ? null : i - this.shown;
+    if (d === 0) return { index: i, moved: false };
+    // the best guess is a repeat of the riff you're on: carry on here instead of hopping to the copy
+    if (d != null && this.notes && !(d >= 1 && d <= 3)) {
+      for (let k = 1; k <= 3; k++) if (sameNotes(this.notes, this.shown + k, i)) { this.shown += k; return { index: this.shown, moved: true, jumped: false }; }
+      if (sameNotes(this.notes, this.shown, i)) return { index: this.shown, moved: false };
+    }
+    if (d != null && d >= 1 && d <= 3) { this.shown = i; return { index: i, moved: true, jumped: false }; }
+    const k = this.o.run;
+    if (n < k) return { index: this.shown, moved: false };
+    for (let j = n - k + 1; j < n; j++) { const s = live[j] - live[j - 1]; if (s < 1 || s > 3) return { index: this.shown, moved: false }; }
+    if (margin[n - 1] < this.o.margin) return { index: this.shown, moved: false };
+    this.shown = i; return { index: i, moved: true, jumped: true };
+  }
 }
