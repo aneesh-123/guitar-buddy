@@ -42,3 +42,13 @@ test('progress: learned, by memory (never downgraded), next step, part status, s
   again.reset();
   assert.equal(new SongProgress('Song', store).status('1'), null);
 });
+
+test('dense bars are taught one at a time; no-rhythm bits get ~4-note phrases', async () => {
+  const { evenPieces } = await import('../src/song-plan.js');
+  const bars = [], sections = [{ name: 'A', start: 0, end: 0 }];
+  for (const [b, n] of [[1, 11], [2, 11], [3, 6], [4, 6]]) for (let i = 0; i < n; i++) bars.push(b);
+  sections[0].end = bars.length;
+  assert.deepEqual(songPlan({ bars, sections }).parts[0].steps.map((s) => s.id), ['1', '2', '1-2', '3-4', '1-4']);
+  assert.deepEqual(evenPieces(11).map((p) => `${p.start + 1}-${p.end}`), ['1-4', '5-7', '1-7', '8-11', '5-11', '1-11']);
+  assert.equal(evenPieces(5).length, 1);
+});

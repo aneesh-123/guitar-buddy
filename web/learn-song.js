@@ -7,8 +7,9 @@ import { buildSong, decodeSong } from '../src/practice.js';
 import { SpotListener, passageFromSong } from '../src/spot.js';
 import { SpotLesson, heardAs, playText } from '../src/spot-lesson.js';
 import { Memory, MEMO_STYLES } from '../src/memorize.js';
-import { songPlan, stepLabel, barsText, SongProgress } from '../src/song-plan.js';
+import { songPlan, stepLabel, barsText, SongProgress, evenPieces } from '../src/song-plan.js';
 import { StruggleTracker } from '../src/struggle.js';
+import { importTab } from '../src/import-tab.js';
 import { playNotes } from './playback.js';
 import { RHYTHMS } from './rhythms.js';
 
@@ -26,7 +27,7 @@ if (location.hash.startsWith('#add=')) {
   } catch (e) { console.warn('could not read the song in the link', e); }
 }
 const wantSong = qs.get('song') || 'Gerudo';
-const def = installed().find((s) => s.title.toLowerCase().includes(wantSong.toLowerCase()));
+const def = installed().find((s) => s.title.toLowerCase().includes(wantSong.toLowerCase())) || (qs.get('song') ? null : installed()[0]);
 const song = def ? buildSong(def.rhythm || !RHYTHMS[def.title] ? def : { ...def, rhythm: RHYTHMS[def.title] }) : null;
 const plan = song ? songPlan(song) : null;
 const progress = new SongProgress(def ? def.title : '', localStorage);
@@ -45,6 +46,8 @@ function stepFor(from, to) {
   return plan.steps.find((s) => s.id === id) || { id, from, to, kind: 'custom', part: null };
 }
 const ALONG = () => ({ id: 'along', from: plan.song ? plan.song.from : plan.steps[0].from, to: plan.song ? plan.song.to : plan.steps[plan.steps.length - 1].to, kind: 'along', part: null });
+/** A step in words: "bars 26–27" for a new bit, else its label ("Join 26–29"). */
+const said = (st) => (st.kind === 'new' || st.kind === 'custom' ? barsText(st.from, st.to) : stepLabel(st));
 const KIND = { along: 'Play what you know. I’ll spot what trips you up.', new: 'New bit', join: 'Join them', part: 'Whole riff', song: 'Whole song, first time through (the rest repeats)', custom: 'Your pick' };
 
 // ---------- song map ----------
@@ -240,11 +243,11 @@ function afterTry(t) {
       justWon = true;
       const nx = progress.next(plan, cur);
       const how = progress.status(cur.id) === 'memory' ? ' from memory' : '';
-      s.say = `✓ ${stepLabel(cur)} learned${how}! 🎉` + (nx ? ` Next: ${stepLabel(nx)}.` : ' That’s the whole song.');
+      s.say = `✓ ${said(cur).replace(/^b/, 'B')} learned${how}! 🎉` + (nx ? ` Next: ${said(nx)}.` : ' That’s the whole song.');
       showNext(nx);
-      if (fromAlong) s.say = `✓ ${stepLabel(cur)} learned${how}! 🎉 Back to playing along?`;
+      if (fromAlong) s.say = `✓ ${said(cur).replace(/^b/, 'B')} learned${how}! 🎉 Back to playing along?`;
       drawMap();
-    } else s.say = `You’ve got ${stepLabel(cur)}. Play it again, or go on.`;
+    } else s.say = `You’ve got ${said(cur)}. Play it again, or go on.`;
     return s;
   }
   if (memo && s.range === r) {
@@ -285,7 +288,7 @@ function hideOffer() { $('offer').classList.remove('show'); }
 function showNext(nx) {
   const b = $('nextBtn');
   b.classList.toggle('show', !!nx);
-  if (nx) { b.textContent = `Next: ${stepLabel(nx)} →`; b.onclick = () => load(nx); }
+  if (nx) { b.textContent = `Next: ${said(nx)} →`; b.onclick = () => load(nx); }
 }
 
 // ---------- switch to a step ----------
@@ -317,6 +320,8 @@ function load(st) {
   lesson = new SpotLesson(passage);
   // joins, whole riffs and the whole song: you've learned the pieces, so it's one run
   if (st.kind === 'join' || st.kind === 'song' || (st.kind === 'part' && st.from !== st.to && notes.length > 14)) lesson.pieces = [{ start: 0, end: notes.length, kind: 'whole' }];
+  // no rhythm (an imported tab): phrases of about 4 notes instead of cutting at every string change
+  else if (!passage.beats) lesson.pieces = evenPieces(notes.length);
   lesson.gate = () => !memo || wasAllHidden;
   memory = new Memory(notes.length, memoStyle);
   progress.setLast(st.id);
@@ -369,8 +374,9 @@ async function start() {
 
 // ---------- go ----------
 if (!song || !plan || !plan.steps.length) {
-  $('coach').textContent = 'This browser doesn’t have Gerudo Valley yet. Open your Gerudo link (the one for the practice page) once, then come back here.';
+  $('coach').textContent = 'Add a song: paste its tab above.';
   $('start').disabled = true; $('mapCard').style.display = 'none';
+  openAdd();
 } else {
   const want = (qs.get('bars') || '').match(/^(\d+)(?:-(\d+))?$/);
   // no bars asked for: play along to the whole song first (it finds what to work on)
@@ -378,6 +384,26 @@ if (!song || !plan || !plan.steps.length) {
   load(first);
 }
 $('start').onclick = start;
+// ---------- songs: pick one, or bring your own tab ----------
+for (const s of installed()) {
+  const o = document.createElement('option'); o.value = s.title; o.textContent = s.title.split(' – ')[0];
+  if (def && s.title === def.title) o.selected = true;
+  $('songPick').appendChild(o);
+}
+$('songPick').onchange = () => { location.href = `${location.pathname}?song=${encodeURIComponent($('songPick').value)}`; };
+function openAdd() { $('addCard').classList.add('show'); $('addTitle').focus(); }
+$('addBtn').onclick = () => ($('addCard').classList.contains('show') ? $('addCard').classList.remove('show') : openAdd());
+$('addCancel').onclick = () => $('addCard').classList.remove('show');
+$('addGo').onclick = () => {
+  const title = $('addTitle').value.trim() || 'My song';
+  try {
+    const d = importTab($('addText').value, title);
+    const s = buildSong(d);
+    localStorage.setItem(STORE, JSON.stringify([d, ...installed().filter((x) => x.title !== d.title)]));
+    $('addErr').textContent = `Got ${s.notes.length} notes in ${s.partNames.length} part${s.partNames.length > 1 ? 's' : ''}.`;
+    location.href = `${location.pathname}?song=${encodeURIComponent(d.title)}`;
+  } catch (e) { $('addErr').textContent = e.message; }
+};
 $('alongBtn').onclick = () => load(ALONG());
 $('backBtn').onclick = () => load(ALONG());
 $('offerYes').onclick = () => { const st = chunkFor(offerBar); tracker.dismiss(offerBar); hideOffer(); fromAlong = true; load(st); };

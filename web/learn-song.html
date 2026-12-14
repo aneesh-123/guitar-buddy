@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="version" content="202612140246">
+<meta name="version" content="202612140253">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guitar Buddy · Learn the song</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -128,6 +128,12 @@
   #lines { display:flex; flex-wrap:wrap; gap:18px 26px; }
   .line .bl { font:500 11px var(--sans); color:var(--faint); margin-bottom:2px; }
   #nextBtn { display:none; } #nextBtn.show { display:inline-block; }
+  #addCard { display:none; } #addCard.show { display:flex; flex-direction:column; gap:10px; }
+  #addCard h2 { margin:0; }
+  #addTitle, #songPick { font:500 14px var(--sans); padding:8px 10px; border-radius:10px; border:1px solid var(--line); background:var(--surface); color:var(--fg); }
+  #addTitle { width:320px; max-width:100%; }
+  #addText { width:100%; min-height:220px; font:13px/1.35 var(--mono); padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--surface2); color:var(--fg); white-space:pre; }
+  #addErr { font-size:13px; }
   #backBtn { display:none; } #backBtn.show { display:inline-block; }
   .note.trouble { background:var(--warnbg); color:var(--warn); border-color:var(--warn); border-style:dashed; }
   .pill.spot { box-shadow:0 0 0 2px var(--warn); }
@@ -142,11 +148,20 @@
 <body>
 <header>
   <h1><span class="logo">🎸</span> Guitar Buddy <span class="sep">/</span> <span id="title">Learn the song</span></h1>
+  <select id="songPick" title="Song"></select>
+  <button id="addBtn">＋ Add a tab</button>
   <span class="grow"></span>
   <span class="muted" style="font-size:13px">mic</span> <span id="meter"><span id="meterFill"></span></span>
   <button id="start" class="primary">🎙 Start</button>
 </header>
 <main>
+  <section class="card" id="addCard">
+    <h2>Add a song</h2>
+    <div class="row"><input id="addTitle" placeholder="Song name"></div>
+    <textarea id="addText" placeholder="Paste the tab here (from Ultimate Guitar or anywhere). Only the e|--3--| lines are used; [Intro], [Verse] headers become parts." spellcheck="false"></textarea>
+    <div class="row"><button id="addGo" class="primary">Learn it</button><button id="addCancel">Cancel</button><span id="addErr" class="muted"></span></div>
+    <div class="muted" style="font-size:12.5px">Stays in this browser only.</div>
+  </section>
   <section class="card" id="mapCard">
     <div class="maphead">
       <h2>Song map</h2>
@@ -177,7 +192,7 @@
   </section>
 </main>
 <div id="offer"><div id="offerText"></div><div class="row"><button id="offerYes" class="primary">Yes, let’s</button><button id="offerNo">Not now</button></div></div>
-<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612140246","../src/compare.js":"../src/compare.js?v=202612140246","../src/detector.js":"../src/detector.js?v=202612140246","../src/fft.js":"../src/fft.js?v=202612140246","../src/follow.js":"../src/follow.js?v=202612140246","../src/index.js":"../src/index.js?v=202612140246","../src/lesson.js":"../src/lesson.js?v=202612140246","../src/memorize.js":"../src/memorize.js?v=202612140246","../src/notes.js":"../src/notes.js?v=202612140246","../src/practice.js":"../src/practice.js?v=202612140246","../src/rhythm.js":"../src/rhythm.js?v=202612140246","../src/riff.js":"../src/riff.js?v=202612140246","../src/sections.js":"../src/sections.js?v=202612140246","../src/song-plan.js":"../src/song-plan.js?v=202612140246","../src/spectral.js":"../src/spectral.js?v=202612140246","../src/spot-lesson.js":"../src/spot-lesson.js?v=202612140246","../src/spot.js":"../src/spot.js?v=202612140246","../src/struggle.js":"../src/struggle.js?v=202612140246","../src/tab.js":"../src/tab.js?v=202612140246","../src/teach.js":"../src/teach.js?v=202612140246","../src/tuning.js":"../src/tuning.js?v=202612140246","../src/videosync.js":"../src/videosync.js?v=202612140246","../src/wav.js":"../src/wav.js?v=202612140246","../src/yin.js":"../src/yin.js?v=202612140246","./app.js":"./app.js?v=202612140246","./basicpitch.js":"./basicpitch.js?v=202612140246","./brain.js":"./brain.js?v=202612140246","./ears.js":"./ears.js?v=202612140246","./follow.js":"./follow.js?v=202612140246","./fretboard.js":"./fretboard.js?v=202612140246","./learn-song.js":"./learn-song.js?v=202612140246","./learn.js":"./learn.js?v=202612140246","./lesson.js":"./lesson.js?v=202612140246","./play.js":"./play.js?v=202612140246","./playback.js":"./playback.js?v=202612140246","./practice.js":"./practice.js?v=202612140246","./quality-worklet.js":"./quality-worklet.js?v=202612140246","./rhythms.js":"./rhythms.js?v=202612140246","./secondear.js":"./secondear.js?v=202612140246","./single.js":"./single.js?v=202612140246","./songs.js":"./songs.js?v=202612140246","./spot.js":"./spot.js?v=202612140246","./train.js":"./train.js?v=202612140246","./tune.js":"./tune.js?v=202612140246","./video.js":"./video.js?v=202612140246","./voice.js":"./voice.js?v=202612140246","./whisper-worker.js":"./whisper-worker.js?v=202612140246"}}</script>
-<script type="module" src="learn-song.js?v=202612140246"></script>
+<script type="importmap">{"imports":{"../src/coach.js":"../src/coach.js?v=202612140253","../src/compare.js":"../src/compare.js?v=202612140253","../src/detector.js":"../src/detector.js?v=202612140253","../src/fft.js":"../src/fft.js?v=202612140253","../src/follow.js":"../src/follow.js?v=202612140253","../src/import-tab.js":"../src/import-tab.js?v=202612140253","../src/index.js":"../src/index.js?v=202612140253","../src/lesson.js":"../src/lesson.js?v=202612140253","../src/memorize.js":"../src/memorize.js?v=202612140253","../src/notes.js":"../src/notes.js?v=202612140253","../src/practice.js":"../src/practice.js?v=202612140253","../src/rhythm.js":"../src/rhythm.js?v=202612140253","../src/riff.js":"../src/riff.js?v=202612140253","../src/sections.js":"../src/sections.js?v=202612140253","../src/song-plan.js":"../src/song-plan.js?v=202612140253","../src/spectral.js":"../src/spectral.js?v=202612140253","../src/spot-lesson.js":"../src/spot-lesson.js?v=202612140253","../src/spot.js":"../src/spot.js?v=202612140253","../src/struggle.js":"../src/struggle.js?v=202612140253","../src/tab.js":"../src/tab.js?v=202612140253","../src/teach.js":"../src/teach.js?v=202612140253","../src/tuning.js":"../src/tuning.js?v=202612140253","../src/videosync.js":"../src/videosync.js?v=202612140253","../src/wav.js":"../src/wav.js?v=202612140253","../src/yin.js":"../src/yin.js?v=202612140253","./app.js":"./app.js?v=202612140253","./basicpitch.js":"./basicpitch.js?v=202612140253","./brain.js":"./brain.js?v=202612140253","./ears.js":"./ears.js?v=202612140253","./follow.js":"./follow.js?v=202612140253","./fretboard.js":"./fretboard.js?v=202612140253","./learn-song.js":"./learn-song.js?v=202612140253","./learn.js":"./learn.js?v=202612140253","./lesson.js":"./lesson.js?v=202612140253","./play.js":"./play.js?v=202612140253","./playback.js":"./playback.js?v=202612140253","./practice.js":"./practice.js?v=202612140253","./quality-worklet.js":"./quality-worklet.js?v=202612140253","./rhythms.js":"./rhythms.js?v=202612140253","./secondear.js":"./secondear.js?v=202612140253","./single.js":"./single.js?v=202612140253","./songs.js":"./songs.js?v=202612140253","./spot.js":"./spot.js?v=202612140253","./train.js":"./train.js?v=202612140253","./tune.js":"./tune.js?v=202612140253","./video.js":"./video.js?v=202612140253","./voice.js":"./voice.js?v=202612140253","./whisper-worker.js":"./whisper-worker.js?v=202612140253"}}</script>
+<script type="module" src="learn-song.js?v=202612140253"></script>
 </body>
 </html>
