@@ -291,6 +291,15 @@ function showNext(nx) {
   if (nx) { b.textContent = `Next: ${said(nx)} →`; b.onclick = () => load(nx); }
 }
 
+/** Fingering tip: one finger per fret from the lowest fretted note; open strings just say open. */
+function fingersText(ns) {
+  const frets = [...new Set(ns.map((n) => n.fret).filter((f) => f > 0))].sort((a, b) => a - b);
+  const open = [...new Set(ns.filter((n) => n.fret === 0).map((n) => 'eBGDAE'[n.string - 1]))];
+  const parts = frets.map((f) => `finger ${Math.min(4, Math.max(1, f - frets[0] + 1))} on fret ${f}`);
+  if (open.length) parts.push(`open ${open.join(', ')}`);
+  return parts.length ? `Fingers: ${parts.join(', ')}.` : '';
+}
+
 // ---------- switch to a step ----------
 function load(st) {
   if (!st) return;
@@ -321,6 +330,8 @@ function load(st) {
   // joins, whole riffs and the whole song: you've learned the pieces, so it's one run
   if (st.kind === 'join' || st.kind === 'song' || (st.kind === 'part' && st.from !== st.to && notes.length > 14)) lesson.pieces = [{ start: 0, end: notes.length, kind: 'whole' }];
   // no rhythm (an imported tab): phrases of about 4 notes instead of cutting at every string change
+  // a short bit (6 notes or fewer) is learned in one go
+  else if (notes.length <= 6) lesson.pieces = [{ start: 0, end: notes.length, kind: 'whole' }];
   else if (!passage.beats) lesson.pieces = evenPieces(notes.length);
   lesson.gate = () => !memo || wasAllHidden;
   memory = new Memory(notes.length, memoStyle);
@@ -330,7 +341,7 @@ function load(st) {
   $('stepKind').textContent = KIND[st.kind] + (progress.status(st.id) === 'memory' ? ' · 🧠 learned from memory' : progress.status(st.id) ? ' · ✓ learned' : '');
   showNext(progress.status(st.id) ? progress.next(plan, st) : null);
   draw(); showRange(); drawMap();
-  $('fingers').textContent = st.kind === 'new' || notes.length <= 12 ? `Fingers: ${lesson.fingers()}.` : '';
+  $('fingers').textContent = st.kind === 'new' || notes.length <= 12 ? fingersText(notes) : '';
   memoLine();
   if (listener) { listener.setNotes(rangeNotes()); step(lesson.begin()); }
   else {
