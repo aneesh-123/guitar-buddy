@@ -148,6 +148,7 @@ function showAlong(marks = []) {
     b.querySelector('.got')?.remove();
     b.firstChild.textContent = notes[i].fret;
   });
+  if (reader === 'new' && cursor.shown != null && boxes[cursor.shown]) boxes[cursor.shown].classList.add('cur'); // stay where you are
   $('pieces').innerHTML = '';
 }
 
@@ -409,12 +410,15 @@ async function start() {
     if (!lesson && reader === 'new') {
       if (!muted && alongDirty && alongHeard.length) {
         alongDirty = false;
-        const { live, margin } = jumpFollow(notes, alongHeard);
+        const { live, margin } = jumpFollow(notes, alongHeard, { near: cursor.shown });
         cursor.notes = notes;
         const c = cursor.update(live, margin), i = c.index;
         if (lastPos === -1) showRange();
         // faint outline right away on the best guess; solid (and scroll) once it's sure
         boxes.forEach((b, k) => { b.classList.toggle('cur', k === i); b.classList.toggle('guess', k === c.guess && k !== i); });
+        // every note heard: a quick pulse, so you can see it's listening (on the cursor, or the guess)
+        const pb = boxes[c.guess === i || c.guess == null ? i : c.guess];
+        if (pb) { pb.classList.remove('pulse'); void pb.offsetWidth; pb.classList.add('pulse'); }
         if (c.moved) centre(i);
         lastPos = i;
       }

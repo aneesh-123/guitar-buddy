@@ -20,7 +20,7 @@ for (const [start, len] of [[1, 16], [26, 16], [40, 16]]) for (let s = 1; s <= (
   const real = perf.plucks.filter((p) => !p.ghost);
   const cur = new LiveCursor(process.env.PLAIN ? null : notes); let prevRaw = null, prevHeld = null;
   for (let k = 1; k <= dets.length; k++) {
-    const { live, margin } = jumpFollow(notes, dets.slice(0, k));
+    const { live, margin } = jumpFollow(notes, dets.slice(0, k), { near: process.env.PLAIN ? null : cur.shown });
     const raw = live[k - 1], held = cur.update(live, margin).index;
     const t = dets[k - 1].time; const done = real.filter((p) => p.time <= t + 0.03);
     if (!done.length) continue;
