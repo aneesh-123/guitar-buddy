@@ -13,7 +13,8 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe3f2; font: 16px/1.5 "Inter", system-ui, sans-serif; color: #1b1f2a; }
 canvas#world { display: block; width: 100vw; height: 100vh; cursor: grab; }
 canvas#world:active { cursor: grabbing; }
-.hud { position: fixed; left: 16px; top: 14px; background: rgba(255,255,255,.82); border-radius: 12px; padding: 8px 12px;
+.hudbtn { position: fixed; left: 16px; top: 14px; font-size: 13px; padding: 8px 12px; background: rgba(255,255,255,.92); box-shadow: 0 2px 10px rgba(0,0,0,.1); }
+.hud { position: fixed; left: 16px; top: 56px; background: rgba(255,255,255,.82); border-radius: 12px; padding: 8px 12px;
   font-size: 13px; line-height: 1.5; box-shadow: 0 2px 10px rgba(0,0,0,.08); pointer-events: none; max-width: 470px; }
 .hud b { font-weight: 600; }
 kbd { font: 600 11px/1 ui-monospace, Menlo, monospace; background: #fff; border: 1px solid #c9ced8; border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; }
@@ -68,7 +69,8 @@ button.more { font-size: 12px; padding: 5px 10px; margin-top: 8px; background: #
 </head>
 <body>
 <canvas id="world"></canvas>
-<div class="hud" id="hud"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer with <kbd>1</kbd> <kbd>2</kbd> or <kbd>Enter</kbd> · <kbd>M</kbd> more · <kbd>R</kbd> repeat bot · <kbd>P</kbd> auto-play <kbd>[</kbd><kbd>]</kbd> speed</div>
+<button class="hudbtn" id="hudbtn">⌨ Controls <kbd>H</kbd></button>
+<div class="hud" id="hud" hidden><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp; <kbd>Space</kbd> jump &nbsp; <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> look &nbsp; <kbd>Z</kbd><kbd>X</kbd> zoom<br>Near a string: hold <kbd>E</kbd> to pull it, let go to pluck<br>Answer with <kbd>1</kbd> <kbd>2</kbd> or <kbd>Enter</kbd> · <kbd>M</kbd> more · <kbd>R</kbd> repeat bot · <kbd>P</kbd> auto-play <kbd>[</kbd><kbd>]</kbd> speed</div>
 <div class="autobar" id="autobar" hidden><button class="autopill" id="autopill"></button><label class="spd" title="Auto-play speed ([ and ] keys)">🐢<input type="range" id="spd" min="0.5" max="3" step="0.25" value="1">🐇<span id="spdval">1×</span></label></div>
 <div class="road" id="road" hidden></div>
 <button class="repeat" id="repeat" hidden>💬 What did the bot say? <kbd>R</kbd></button>
@@ -344,6 +346,7 @@ addEventListener('keydown', e => {
   }
   if (e.code === 'KeyP' && !e.repeat) { setAuto(!auto.on); return; }
   if (e.code === 'KeyR' && !e.repeat) { repeatSay(); return; }
+  if (e.code === 'KeyH' && !e.repeat) { toggleHud(); return; }
   if (e.code === 'BracketLeft') { setSpeed(-1); return; }
   if (e.code === 'BracketRight') { setSpeed(1); return; }
   if (auto.on && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyE'].includes(e.code)) setAuto(false);
@@ -801,6 +804,9 @@ function setSpeed(dir) { auto.speed = Math.max(.5, Math.min(3, auto.speed + dir 
 spdEl.oninput = () => { auto.speed = +spdEl.value; showSpeed(); };
 spdEl.onchange = () => { spdEl.blur(); canvas.focus(); };
 const autoEl = document.getElementById('autopill');
+const hudEl = document.getElementById('hud'), hudBtn = document.getElementById('hudbtn');
+function toggleHud() { hudEl.hidden = !hudEl.hidden; }
+hudBtn.onclick = () => { toggleHud(); hudBtn.blur(); canvas.focus(); };
 repeatEl.onclick = () => { repeatSay(); repeatEl.blur(); canvas.focus(); };
 autoEl.onclick = () => { setAuto(!auto.on); autoEl.blur(); canvas.focus(); };
 function setAuto(on) {
