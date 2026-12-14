@@ -45,7 +45,8 @@ button.primary kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
 .autopill { background: #fff; border: 2px solid #1b1f2a; border-radius: 999px; padding: 10px 16px; font-size: 14px; font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.15); cursor: pointer; }
 .autopill.on { background: #1b1f2a; color: #fff; }
 .autopill.on kbd { background: #3a4152; color: #fff; border-color: #5a6276; }
-.repeat { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); font-size: 13px; padding: 7px 12px; background: rgba(255,255,255,.92); box-shadow: 0 2px 10px rgba(0,0,0,.1); }
+.repeat { position: fixed; left: 50%; top: 56px; transform: translate(-50%, -100%); font-size: 13px; padding: 6px 11px; border-radius: 14px; background: rgba(255,255,255,.95); box-shadow: 0 2px 10px rgba(0,0,0,.15); white-space: nowrap; }
+.repeat::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: rgba(255,255,255,.95); }
 .road { position: fixed; right: 16px; top: 14px; background: rgba(255,255,255,.9); border-radius: 14px; padding: 10px 12px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,.1); pointer-events: none; min-width: 200px; }
 .road .rt { font: 700 11px/1 "Bricolage Grotesque", system-ui; letter-spacing: .06em; text-transform: uppercase; color: #6b7385; margin-bottom: 6px; }
 .road .rs { display: flex; gap: 8px; align-items: center; padding: 2px 0; color: #8b90a0; }
@@ -1026,6 +1027,12 @@ function frame(now) {
     const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
     const cx = Math.max(150, Math.min(innerWidth - 150, x)), cy = Math.max(170, Math.min(innerHeight - 20, v.z > 1 ? innerHeight / 2 : y));
     ui.bubble.style.left = Math.round(cx) + 'px'; ui.bubble.style.top = Math.round(cy) + 'px';
+  }
+  if (!repeatEl.hidden) {
+    const v = new THREE.Vector3(robot.position.x, floorAt(robot.position.x, robot.position.z) + 3.1, robot.position.z).project(camera);
+    const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
+    const cx = Math.max(130, Math.min(innerWidth - 130, x)), cy = Math.max(60, Math.min(innerHeight - 60, v.z > 1 ? 60 : y));
+    repeatEl.style.left = Math.round(cx) + 'px'; repeatEl.style.top = Math.round(cy) + 'px';
   }
   requestAnimationFrame(frame);
 }
