@@ -12,6 +12,7 @@ import { StruggleTracker } from '../src/struggle.js';
 import { importTab } from '../src/import-tab.js';
 import { playNotes } from './playback.js';
 import { RHYTHMS } from './rhythms.js';
+import { BUILTIN_SONGS } from './builtin-songs.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE = 'gb-practice-songs';
@@ -19,6 +20,8 @@ const qs = new URLSearchParams(location.search);
 
 // ---------- the song ----------
 function installed() { try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch { return []; } }
+/** Your songs, then the ones that come with the page (Bella Ciao). */
+function songs() { const mine = installed(); return [...mine, ...BUILTIN_SONGS.filter((b) => !mine.some((m) => m.title === b.title))]; }
 if (location.hash.startsWith('#add=')) {
   try {
     const d = decodeSong(location.hash.slice(5));
@@ -27,7 +30,7 @@ if (location.hash.startsWith('#add=')) {
   } catch (e) { console.warn('could not read the song in the link', e); }
 }
 const wantSong = qs.get('song') || 'Gerudo';
-const def = installed().find((s) => s.title.toLowerCase().includes(wantSong.toLowerCase())) || (qs.get('song') ? null : installed()[0]);
+const def = songs().find((s) => s.title.toLowerCase().includes(wantSong.toLowerCase())) || (qs.get('song') ? null : songs()[0]);
 const song = def ? buildSong(def.rhythm || !RHYTHMS[def.title] ? def : { ...def, rhythm: RHYTHMS[def.title] }) : null;
 const plan = song ? songPlan(song) : null;
 const progress = new SongProgress(def ? def.title : '', localStorage);
@@ -396,7 +399,7 @@ if (!song || !plan || !plan.steps.length) {
 }
 $('start').onclick = start;
 // ---------- songs: pick one, or bring your own tab ----------
-for (const s of installed()) {
+for (const s of songs()) {
   const o = document.createElement('option'); o.value = s.title; o.textContent = s.title.split(' – ')[0];
   if (def && s.title === def.title) o.selected = true;
   $('songPick').appendChild(o);
