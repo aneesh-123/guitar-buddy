@@ -329,6 +329,7 @@ function load(st) {
   const p = passageFromSong(song, st.from, st.to);
   if (!p) { say(`This song has no ${barsText(st.from, st.to)}.`); return; }
   cur = st; passage = p; notes = p.notes; justWon = false;
+  $('mapMore').classList.remove('show'); // picked a step: get the map out of the way
   hideOffer();
   const along = st.kind === 'along';
   if (along) fromAlong = false;
@@ -431,6 +432,7 @@ async function start() {
   };
   setInterval(() => { $('meterFill').style.width = Math.min(100, 100 * Math.sqrt(peak)) + '%'; peak *= 0.5; }, 150);
   $('start').textContent = '🎙 Listening'; $('start').disabled = true;
+  document.body.classList.add('live');
   if (lesson) step(lesson.begin()); else say('Listening. Play what you know, from anywhere.');
 }
 
@@ -472,12 +474,18 @@ $('alongBtn').onclick = () => load(ALONG());
 // bit by bit: pick up where you left off, else the first step not learned yet
 $('learnBtn').onclick = () => { if (cur && cur.kind !== 'along') return; load(plan.steps.find((s) => s.id === progress.last) || progress.next(plan) || plan.steps[0]); };
 // the full chain of steps stays tucked away unless you open it
-function setMap(open) { $('mapMore').classList.toggle('show', open); $('mapToggle').textContent = open ? 'Hide steps ▴' : 'All steps ▾'; localStorage.setItem('gb-map-open', open ? '1' : ''); }
-setMap(!!localStorage.getItem('gb-map-open'));
-$('mapToggle').onclick = () => setMap(!$('mapMore').classList.contains('show'));
+function setMap(open) { $('mapMore').classList.toggle('show', open); }
+$('mapToggle').onclick = (e) => { e.stopPropagation(); setMap(!$('mapMore').classList.contains('show')); };
+$('mapClose').onclick = () => setMap(false);
+$('order').onclick = (e) => e.stopPropagation();
 // settings (voice, reader, hiding style, any bars, reset) live behind the gear
 $('gear').onclick = (e) => { e.stopPropagation(); $('settings').classList.toggle('show'); };
-document.addEventListener('click', (e) => { if (!$('settings').contains(e.target)) $('settings').classList.remove('show'); });
+$('more').onclick = (e) => { e.stopPropagation(); $('moreMenu').classList.toggle('show'); };
+document.addEventListener('click', (e) => {
+  if (!$('settings').contains(e.target)) $('settings').classList.remove('show');
+  if (e.target.closest('#moreMenu button') || !$('moreMenu').contains(e.target)) $('moreMenu').classList.remove('show');
+  if (!$('mapMore').contains(e.target)) setMap(false);
+});
 readerLabel();
 $('readerBtn').onclick = () => { reader = reader === 'new' ? 'old' : 'new'; localStorage.setItem('gb-reader', reader); readerLabel(); if (listener) listener.reset(); say(reader === 'new' ? 'New reader: start anywhere, go back whenever you like.' : 'Old reader: note by note from the start.'); };
 $('backBtn').onclick = () => load(ALONG());
