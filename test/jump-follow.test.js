@@ -38,3 +38,16 @@ test('a wrong note in place is named', () => {
   const { verdicts } = jumpVerdicts(song, h([74, 76, 78, 79, 81]));
   assert.equal(verdicts.find((v) => v.index === 14).verdict, 'wrong');
 });
+
+import { LiveCursor } from '../src/jump-follow.js';
+test('the cursor waits for a few agreeing notes before jumping', () => {
+  const c = new LiveCursor();
+  const all = h([74, 76, 77, 79, 60, 62, 64, 65, 67]);
+  const shown = [];
+  for (let k = 1; k <= all.length; k++) { const { live, margin } = jumpFollow(song, all.slice(0, k)); shown.push(c.update(live, margin).index); }
+  // starts: waits for 3 agreeing notes, then follows; one surprise note doesn't move it
+  assert.equal(shown[0], null);
+  assert.equal(shown[2], 14);
+  assert.equal(shown[3], 15);
+  assert.equal(shown[4], 15);
+});

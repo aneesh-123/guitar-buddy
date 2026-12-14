@@ -9,7 +9,7 @@ import { SpotLesson, heardAs, playText } from '../src/spot-lesson.js';
 import { Memory, MEMO_STYLES } from '../src/memorize.js';
 import { songPlan, stepLabel, barsText, SongProgress, evenPieces } from '../src/song-plan.js';
 import { StruggleTracker } from '../src/struggle.js';
-import { jumpFollow, jumpVerdicts } from '../src/jump-follow.js';
+import { jumpFollow, jumpVerdicts, LiveCursor } from '../src/jump-follow.js';
 import { importTab } from '../src/import-tab.js';
 import { playNotes } from './playback.js';
 import { RHYTHMS } from './rhythms.js';
@@ -192,7 +192,8 @@ let ctx = null, listener = null, demo = null, slow = false;
 // Play-along reader: 'new' = "where am I?" (finds you anywhere, follows you back; src/jump-follow.js),
 // 'old' = the note-by-note pointer. A switch so the two can be compared on real playing.
 let reader = localStorage.getItem('gb-reader') === 'old' ? 'old' : 'new';
-let alongHeard = [], alongDirty = false, tryHeard = []; // notes heard in this play-along try (new reader)
+let alongHeard = [], alongDirty = false, tryHeard = [];
+const cursor = new LiveCursor(null); // only moves the cursor when it's sure // notes heard in this play-along try (new reader)
 function readerLabel() { $('readerBtn').textContent = reader === 'new' ? 'Reader: new (finds you anywhere)' : 'Reader: old (note by note)'; }
 function rangeNotes() { if (!lesson) return notes.map((n, k) => ({ ...n, index: k })); const r = lesson.range; return notes.slice(r.start, r.end).map((n, k) => ({ ...n, index: k })); }
 async function hear() {
@@ -404,13 +405,14 @@ async function start() {
     if (!lesson && reader === 'new') {
       if (!muted && alongDirty && alongHeard.length) {
         alongDirty = false;
-        const live = jumpFollow(notes, alongHeard).live;
-        const i = live[live.length - 1];
+        const { live, margin } = jumpFollow(notes, alongHeard);
+        cursor.notes = notes;
+        const c = cursor.update(live, margin), i = c.index;
         if (lastPos === -1) showRange();
-        boxes.forEach((b, k) => b.classList.toggle('cur', k === i));
-        // sure = this note follows on from the last one (not a one-note guess after a jump)
-        const sure = live.length >= 2 && i - live[live.length - 2] >= 1 && i - live[live.length - 2] <= 3;
-        if (sure) centre(i);
+        if (c.moved) {
+          boxes.forEach((b, k) => b.classList.toggle('cur', k === i));
+          centre(i);
+        }
         lastPos = i;
       }
       return;
